@@ -15,6 +15,14 @@ struct FeedView: View {
     @State private var hasMore = true
     @State private var viewMode: ViewMode = AppSettings.shared.defaultViewMode == "list" ? .list : .grid
 
+    // Trending category (persists via AppSettings)
+    @State private var trendingType = AppSettings.shared.trendingType
+
+    // Search filters (session state; defaults from AppSettings)
+    @State private var searchSort = AppSettings.shared.searchSortBy
+    @State private var searchDuration = AppSettings.shared.searchDurationFilter
+    @State private var searchDate = AppSettings.shared.searchDateFilter
+
     enum ViewMode { case grid, list }
 
     private let columns = [GridItem(.adaptive(minimum: 280, maximum: 420))]
@@ -23,17 +31,36 @@ struct FeedView: View {
         mode == .history || mode == .watchLater
     }
 
+    private var continueWatching: [WatchEntry] {
+        let s = AppSettings.shared
+        guard case .trending = mode, s.continueWatchingEnabled else { return [] }
+        let minFrac = s.continueWatchingMinPct / 100
+        let maxFrac = s.continueWatchingMaxPct / 100
+        return watchStore.history.filter {
+            guard !$0.title.isEmpty else { return false }  // skip unresolved stubs
+            if $0.durationSeconds > 0 {
+                return $0.progressFraction > minFrac && $0.progressFraction < maxFrac
+            }
+            return $0.progressSeconds > 30  // unknown duration: require 30s watched
+        }
+    }
+
+    private var hasActiveFilters: Bool {
+        !searchDuration.isEmpty || !searchDate.isEmpty || searchSort != "relevance"
+    }
+
     private var displayVideos: [Video] {
         switch mode {
-        case .history:   return watchStore.history.map { $0.asVideo }
-        case .watchLater: return watchStore.watchLater.map { $0.asVideo }
-        default:         return videos
+        case .history:    return watchStore.history.filter { !$0.title.isEmpty }.map { $0.asVideo }
+        case .watchLater: return watchStore.watchLater.filter { !$0.title.isEmpty }.map { $0.asVideo }
+        default:          return videos
         }
     }
 
     private var navTitle: String {
         switch mode {
         case .trending:        return "Home"
+        case .popular:         return "Popular"
         case .search(let q):   return "\"\(q)\""
         case .subscriptions:   return "Subscriptions"
         case .history:         return "History"
@@ -52,47 +79,164 @@ struct FeedView: View {
                 emptyState
             } else {
                 ScrollView {
-                    if viewMode == .grid {
-                        LazyVGrid(columns: columns, spacing: 20) {
-                            videoItems
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        if !continueWatching.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Continue Watching")
+                                    .font(.title3.weight(.semibold))
+                                    .padding(.horizontal)
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 12) {
+                                        ForEach(continueWatching) { entry in
+                                            NavigationLink(value: NavDestination.video(entry.videoId)) {
+                                                ContinueWatchingCard(entry: entry)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                    .padding(.horizontal)
+                                }
+                            }
+                            .padding(.vertical, 12)
+                            Divider().padding(.horizontal)
                         }
-                        .padding()
-                    } else {
-                        LazyVStack(spacing: 0) {
-                            videoItems
-                            Spacer(minLength: 16)
+                        if viewMode == .grid {
+                            LazyVGrid(columns: columns, spacing: 20) {
+                                videoItems
+                            }
+                            .padding()
+                        } else {
+                            LazyVStack(spacing: 0) {
+                                videoItems
+                                Spacer(minLength: 16)
+                            }
+                            .padding(.horizontal)
                         }
-                        .padding(.horizontal)
                     }
                 }
             }
         }
         .navigationTitle(navTitle)
-        .toolbar {
-            ToolbarItemGroup(placement: .automatic) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        viewMode = viewMode == .grid ? .list : .grid
-                    }
-                } label: {
-                    Label(
-                        viewMode == .grid ? "List View" : "Grid View",
-                        systemImage: viewMode == .grid ? "list.bullet" : "square.grid.2x2"
-                    )
-                }
-                .help(viewMode == .grid ? "Switch to list view" : "Switch to grid view")
+        .toolbar { toolbarItems }
+        .task(id: mode) {
+            // Reset search filters to defaults when entering search mode
+            if case .search = mode {
+                searchSort = AppSettings.shared.searchSortBy
+                searchDuration = AppSettings.shared.searchDurationFilter
+                searchDate = AppSettings.shared.searchDateFilter
+            }
+            await loadInitial()
+        }
+        .onChange(of: trendingType) {
+            AppSettings.shared.trendingType = trendingType
+            guard case .trending = mode else { return }
+            Task { await loadInitial() }
+        }
+        .onChange(of: searchSort) {
+            guard case .search = mode else { return }
+            Task { await loadInitial() }
+        }
+        .onChange(of: searchDuration) {
+            guard case .search = mode else { return }
+            Task { await loadInitial() }
+        }
+        .onChange(of: searchDate) {
+            guard case .search = mode else { return }
+            Task { await loadInitial() }
+        }
+    }
 
-                Button {
-                    Task { await loadInitial() }
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
+    // MARK: - Toolbar
+
+    @ToolbarContentBuilder
+    private var toolbarItems: some ToolbarContent {
+        // Trending category picker
+        if case .trending = mode {
+            ToolbarItem(placement: .principal) {
+                Picker("Category", selection: $trendingType) {
+                    Text("All").tag("default")
+                    Text("Music").tag("music")
+                    Text("Gaming").tag("gaming")
+                    Text("News").tag("news")
+                    Text("Movies").tag("movies")
                 }
-                .keyboardShortcut("r", modifiers: .command)
-                .disabled(isLoading || isLocalMode)
-                .help("Refresh  ⌘R")
+                .pickerStyle(.segmented)
+                .frame(width: 300)
+                .disabled(isLoading)
             }
         }
-        .task(id: mode) { await loadInitial() }
+
+        // Search filter controls
+        if case .search = mode {
+            ToolbarItem(placement: .automatic) {
+                Picker("Sort", selection: $searchSort) {
+                    Text("Relevance").tag("relevance")
+                    Text("Latest").tag("upload_date")
+                    Text("Most Viewed").tag("view_count")
+                    Text("Top Rated").tag("rating")
+                }
+                .pickerStyle(.menu)
+                .frame(width: 130)
+                .disabled(isLoading)
+                .help("Sort results")
+            }
+
+            ToolbarItem(placement: .automatic) {
+                Menu {
+                    Picker("Duration", selection: $searchDuration) {
+                        Text("Any Duration").tag("")
+                        Text("Short  (< 4 min)").tag("short")
+                        Text("Medium  (4–20 min)").tag("medium")
+                        Text("Long  (> 20 min)").tag("long")
+                    }
+                    Divider()
+                    Picker("Upload Date", selection: $searchDate) {
+                        Text("Any Time").tag("")
+                        Text("Last Hour").tag("hour")
+                        Text("Today").tag("today")
+                        Text("This Week").tag("week")
+                        Text("This Month").tag("month")
+                        Text("This Year").tag("year")
+                    }
+                    if hasActiveFilters {
+                        Divider()
+                        Button("Reset Filters") {
+                            searchSort = "relevance"; searchDuration = ""; searchDate = ""
+                        }
+                    }
+                } label: {
+                    Label("Filters", systemImage: hasActiveFilters
+                          ? "line.3.horizontal.decrease.circle.fill"
+                          : "line.3.horizontal.decrease.circle")
+                    .foregroundStyle(hasActiveFilters ? Color.accentColor : .primary)
+                }
+                .disabled(isLoading)
+                .help(hasActiveFilters ? "Filters active" : "Filter results")
+            }
+        }
+
+        ToolbarItemGroup(placement: .automatic) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    viewMode = viewMode == .grid ? .list : .grid
+                }
+            } label: {
+                Label(
+                    viewMode == .grid ? "List View" : "Grid View",
+                    systemImage: viewMode == .grid ? "list.bullet" : "square.grid.2x2"
+                )
+            }
+            .help(viewMode == .grid ? "Switch to list view" : "Switch to grid view")
+
+            Button {
+                Task { await InvidiousAPI.clearCache(); await loadInitial() }
+            } label: {
+                Label("Refresh", systemImage: "arrow.clockwise")
+            }
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(isLoading || isLocalMode)
+            .help("Refresh  ⌘R")
+        }
     }
 
     // MARK: - Video items
@@ -190,6 +334,14 @@ struct FeedView: View {
     @ViewBuilder
     private var emptyState: some View {
         switch mode {
+        case .popular:
+            VStack(spacing: 16) {
+                Image(systemName: "flame").font(.system(size: 48)).foregroundStyle(.secondary)
+                Text("Popular unavailable").font(.title3.weight(.semibold))
+                Text("This Invidious instance doesn't support the popular feed. Try a different instance in Settings.")
+                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 320)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .subscriptions:
             VStack(spacing: 16) {
                 Image(systemName: "person.2.slash").font(.system(size: 48)).foregroundStyle(.secondary)
@@ -202,7 +354,7 @@ struct FeedView: View {
             VStack(spacing: 16) {
                 Image(systemName: "magnifyingglass").font(.system(size: 48)).foregroundStyle(.secondary)
                 Text("No results for \"\(q)\"").font(.title3.weight(.semibold))
-                Text("Try a different search term.")
+                Text("Try a different search term or clear filters.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -241,7 +393,7 @@ struct FeedView: View {
             let result = try await fetchPage(1)
             videos = result
             switch mode {
-            case .trending: hasMore = false
+            case .trending, .popular: hasMore = false
             default: hasMore = !result.isEmpty
             }
         } catch {
@@ -263,9 +415,14 @@ struct FeedView: View {
     private func fetchPage(_ p: Int) async throws -> [Video] {
         switch mode {
         case .trending:
-            return try await InvidiousAPI.trending()
+            return try await InvidiousAPI.trending(type: trendingType)
+        case .popular:
+            return try await InvidiousAPI.popular()
         case .search(let query):
-            return try await InvidiousAPI.search(query: query, page: p)
+            return try await InvidiousAPI.search(
+                query: query, page: p,
+                sort: searchSort, duration: searchDuration, date: searchDate
+            )
         case .subscriptions(let ids):
             guard !ids.isEmpty else { return [] }
             return try await withThrowingTaskGroup(of: [Video].self) { group in
@@ -279,6 +436,44 @@ struct FeedView: View {
         case .history, .watchLater:
             return []
         }
+    }
+}
+
+// MARK: - Continue Watching card
+
+struct ContinueWatchingCard: View {
+    let entry: WatchEntry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .bottom) {
+                AsyncImage(url: entry.asVideo.bestThumbnailURL) { phase in
+                    if case .success(let img) = phase {
+                        img.resizable().aspectRatio(16/9, contentMode: .fill)
+                    } else {
+                        Rectangle().fill(.secondary.opacity(0.15))
+                            .overlay { Image(systemName: "play.rectangle").foregroundStyle(.quaternary) }
+                    }
+                }
+                .frame(width: 220, height: 124)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                Rectangle().fill(Color.red)
+                    .frame(width: max(220 * entry.progressFraction, entry.progressSeconds > 0 ? 4 : 0), height: 4)
+                    .frame(width: 220, height: 4, alignment: .leading)
+            }
+            .frame(width: 220, height: 124)
+
+            Text(entry.title)
+                .font(.caption.weight(.medium))
+                .lineLimit(2)
+                .frame(width: 220, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text(entry.author)
+                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(width: 220)
     }
 }
 
@@ -302,7 +497,7 @@ struct VideoCard: View {
     }
 
     private var thumbnailView: some View {
-        AsyncImage(url: video.bestThumbnailURL) { phase in
+        AsyncImage(url: video.cardThumbnailURL) { phase in
             switch phase {
             case .success(let img):
                 img.resizable().aspectRatio(16/9, contentMode: .fill)
@@ -327,6 +522,23 @@ struct VideoCard: View {
                     .padding(6)
             }
         }
+        .overlay(alignment: .topLeading) {
+            if video.liveNow {
+                Text("LIVE")
+                    .font(.caption2.weight(.bold)).foregroundStyle(.white)
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .background(Color.red, in: RoundedRectangle(cornerRadius: 4))
+                    .padding(6)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if let secs = watchStore.progress(for: video.videoId),
+               video.lengthSeconds > 0, secs / Double(video.lengthSeconds) >= 0.9 {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.white, Color.secondary.opacity(0.85))
+                    .font(.callout).padding(6)
+            }
+        }
         .overlay(alignment: .bottom) {
             progressBar
         }
@@ -334,11 +546,11 @@ struct VideoCard: View {
 
     @ViewBuilder
     private var progressBar: some View {
-        if let secs = watchStore.progress(for: video.videoId), video.lengthSeconds > 0 {
+        if let secs = watchStore.progress(for: video.videoId), secs > 0, video.lengthSeconds > 0 {
             GeometryReader { geo in
                 Rectangle()
                     .fill(Color.red)
-                    .frame(width: geo.size.width * min(secs / Double(video.lengthSeconds), 1), height: 3)
+                    .frame(width: max(geo.size.width * min(secs / Double(video.lengthSeconds), 1), 4), height: 3)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(height: 3)
@@ -374,7 +586,7 @@ struct VideoListRow: View {
     var body: some View {
         HStack(spacing: 12) {
             ZStack(alignment: .bottomTrailing) {
-                AsyncImage(url: video.bestThumbnailURL) { phase in
+                AsyncImage(url: video.hqThumbnailURL) { phase in
                     switch phase {
                     case .success(let img):
                         img.resizable().aspectRatio(16/9, contentMode: .fill)
@@ -396,11 +608,28 @@ struct VideoListRow: View {
                         .padding(4)
                 }
             }
+            .overlay(alignment: .topLeading) {
+                if video.liveNow {
+                    Text("LIVE")
+                        .font(.caption2.weight(.bold)).foregroundStyle(.white)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(Color.red, in: RoundedRectangle(cornerRadius: 3))
+                        .padding(4)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if let secs = watchStore.progress(for: video.videoId),
+                   video.lengthSeconds > 0, secs / Double(video.lengthSeconds) >= 0.9 {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.white, Color.secondary.opacity(0.85))
+                        .font(.caption).padding(4)
+                }
+            }
             .overlay(alignment: .bottom) {
-                if let secs = watchStore.progress(for: video.videoId), video.lengthSeconds > 0 {
+                if let secs = watchStore.progress(for: video.videoId), secs > 0, video.lengthSeconds > 0 {
                     GeometryReader { geo in
                         Rectangle().fill(Color.red)
-                            .frame(width: geo.size.width * min(secs / Double(video.lengthSeconds), 1), height: 3)
+                            .frame(width: max(geo.size.width * min(secs / Double(video.lengthSeconds), 1), 4), height: 3)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(height: 3)

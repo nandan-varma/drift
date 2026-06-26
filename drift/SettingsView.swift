@@ -5,18 +5,20 @@ struct SettingsView: View {
         TabView {
             GeneralSettingsTab()
                 .tabItem { Label("General", systemImage: "gear") }
-            APISettingsTab()
-                .tabItem { Label("API", systemImage: "network") }
+            ContentSettingsTab()
+                .tabItem { Label("Content", systemImage: "globe") }
             PlaybackSettingsTab()
                 .tabItem { Label("Playback", systemImage: "play.circle") }
             PrivacySettingsTab()
                 .tabItem { Label("Privacy", systemImage: "hand.raised") }
+            APISettingsTab()
+                .tabItem { Label("Connections", systemImage: "network") }
             ShortcutsTab()
                 .tabItem { Label("Shortcuts", systemImage: "keyboard") }
             AboutSettingsTab()
                 .tabItem { Label("About", systemImage: "info.circle") }
         }
-        .frame(width: 540, height: 450)
+        .frame(width: 580, height: 520)
     }
 }
 
@@ -29,12 +31,34 @@ private struct GeneralSettingsTab: View {
     var body: some View {
         Form {
             Section("Appearance") {
-                Picker("Default View", selection: $settings.defaultViewMode) {
+                Picker("Default view", selection: $settings.defaultViewMode) {
                     Text("Grid").tag("grid")
                     Text("List").tag("list")
                 }
                 .pickerStyle(.segmented)
-                .help("Sets the initial view mode for video feeds")
+                .help("Layout when opening any feed")
+            }
+
+            Section("Continue Watching") {
+                Toggle("Show Continue Watching row on Home", isOn: $settings.continueWatchingEnabled)
+                if settings.continueWatchingEnabled {
+                    LabeledContent("Show after") {
+                        HStack(spacing: 6) {
+                            Slider(value: $settings.continueWatchingMinPct, in: 1...20, step: 1)
+                                .frame(width: 120)
+                            Text("\(Int(settings.continueWatchingMinPct))% watched")
+                                .monospacedDigit().frame(width: 90, alignment: .leading)
+                        }
+                    }
+                    LabeledContent("Hide after") {
+                        HStack(spacing: 6) {
+                            Slider(value: $settings.continueWatchingMaxPct, in: 70...99, step: 1)
+                                .frame(width: 120)
+                            Text("\(Int(settings.continueWatchingMaxPct))% watched")
+                                .monospacedDigit().frame(width: 90, alignment: .leading)
+                        }
+                    }
+                }
             }
 
             Section("History") {
@@ -43,8 +67,8 @@ private struct GeneralSettingsTab: View {
                             value: $settings.maxHistoryCount, in: 10...500, step: 10)
                 }
                 let count = watchStore.history.count
-                Button("Clear History (\(count) \(count == 1 ? "video" : "videos"))",
-                       role: .destructive) {
+                LabeledContent("Videos saved", value: "\(count)")
+                Button("Clear Watch History", role: .destructive) {
                     watchStore.clearHistory()
                 }
                 .disabled(count == 0)
@@ -59,91 +83,84 @@ private struct GeneralSettingsTab: View {
                     }
                 }
             }
+
+            Section("Search") {
+                let recentCount = (UserDefaults.standard.stringArray(forKey: "drift.recentSearches") ?? []).count
+                LabeledContent("Recent searches", value: "\(recentCount)")
+                Button("Clear Recent Searches", role: .destructive) {
+                    UserDefaults.standard.removeObject(forKey: "drift.recentSearches")
+                }
+                .disabled(recentCount == 0)
+            }
         }
         .formStyle(.grouped)
         .padding()
     }
 }
 
-// MARK: - API Tab
+// MARK: - Content Tab
 
-private struct APISettingsTab: View {
+private struct ContentSettingsTab: View {
     @Bindable private var settings = AppSettings.shared
-    @State private var testState: TestState = .idle
-
-    private enum TestState: Equatable {
-        case idle, testing
-        case ok(String, Int)
-        case fail(String)
-    }
 
     var body: some View {
         Form {
-            Section("Instance") {
-                TextField("https://inv.nadeko.net", text: $settings.primaryInstance)
-                    .textFieldStyle(.roundedBorder)
-                    .help("Leave blank to auto-rotate through built-in instances")
-                Toggle("Only use this instance", isOn: $settings.useOnlyPrimary)
-                    .disabled(settings.primaryInstance.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                HStack(spacing: 10) {
-                    Button("Test Connection") {
-                        testState = .testing
-                        Task { await runTest() }
-                    }
-                    .disabled(testState == .testing)
-                    if case .testing = testState {
-                        ProgressView().scaleEffect(0.7)
-                    } else {
-                        switch testState {
-                        case .ok(_, let ms):
-                            Label("Connected (\(ms)ms)", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.green).font(.callout)
-                        case .fail(let msg):
-                            Label(msg, systemImage: "xmark.circle.fill")
-                                .foregroundStyle(.red).font(.callout)
-                        default: EmptyView()
-                        }
-                    }
-                }
-            }
-
-            Section("Performance") {
-                HStack {
-                    Text("Request Timeout")
-                    Spacer()
-                    Text("\(Int(settings.requestTimeout))s").monospacedDigit().foregroundStyle(.secondary)
-                }
-                Slider(value: $settings.requestTimeout, in: 5...60, step: 5).labelsHidden()
-            }
-
-            Section("Content") {
-                Picker("Trending Region", selection: $settings.trendingRegion) {
+            Section("Trending") {
+                Picker("Region", selection: $settings.trendingRegion) {
                     ForEach(trendingRegions, id: \.0) { code, name in
                         Text(name).tag(code)
                     }
                 }
                 .pickerStyle(.menu)
+                .help("Country used for trending feed")
+
+                Picker("Default category", selection: $settings.trendingType) {
+                    Text("All").tag("default")
+                    Text("Music").tag("music")
+                    Text("Gaming").tag("gaming")
+                    Text("News").tag("news")
+                    Text("Movies").tag("movies")
+                }
+                .pickerStyle(.segmented)
+                .help("Starting category for the Home feed")
             }
 
-            Section("Built-in Instances") {
-                ForEach(InvidiousAPI.defaultInstances, id: \.self) { inst in
-                    Text(inst).font(.caption).foregroundStyle(.secondary)
+            Section("Popular Feed") {
+                Toggle("Show Popular in sidebar", isOn: $settings.showPopularFeed)
+                Text("Popular lists well-watched recent videos from your Invidious instance.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section("Search Defaults") {
+                Picker("Default sort", selection: $settings.searchSortBy) {
+                    Text("Relevance").tag("relevance")
+                    Text("Latest").tag("upload_date")
+                    Text("Most Viewed").tag("view_count")
+                    Text("Top Rated").tag("rating")
                 }
-                Text("Tried in order when no primary instance is set.")
-                    .font(.caption2).foregroundStyle(.tertiary)
+
+                Picker("Default duration filter", selection: $settings.searchDurationFilter) {
+                    Text("Any Duration").tag("")
+                    Text("Short  (< 4 min)").tag("short")
+                    Text("Medium  (4–20 min)").tag("medium")
+                    Text("Long  (> 20 min)").tag("long")
+                }
+
+                Picker("Default date filter", selection: $settings.searchDateFilter) {
+                    Text("Any Time").tag("")
+                    Text("Last Hour").tag("hour")
+                    Text("Today").tag("today")
+                    Text("This Week").tag("week")
+                    Text("This Month").tag("month")
+                    Text("This Year").tag("year")
+                }
+
+                Text("These are starting defaults. Filters can be changed per-search in the toolbar.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
         .padding()
-    }
-
-    private func runTest() async {
-        let target = settings.primaryInstance.trimmingCharacters(in: .whitespacesAndNewlines)
-        let instance = target.isEmpty ? InvidiousAPI.defaultInstances[0] : target
-        switch await InvidiousAPI.testInstance(instance) {
-        case .success(let (inst, ms)): testState = .ok(inst, ms)
-        case .failure(let e): testState = .fail(e.localizedDescription)
-        }
     }
 }
 
@@ -199,13 +216,15 @@ private struct PlaybackSettingsTab: View {
             }
 
             Section("Behaviour") {
-                Picker("Default Speed", selection: $settings.defaultPlaybackSpeed) {
+                Picker("Default speed", selection: $settings.defaultPlaybackSpeed) {
                     ForEach(speeds, id: \.self) { s in
                         Text(speedLabel(s)).tag(s)
                     }
                 }
                 Toggle("Auto-play on open", isOn: $settings.autoPlay)
                 Toggle("Loop videos by default", isOn: $settings.loopVideos)
+                Toggle("Resume from last position", isOn: $settings.resumePlayback)
+                    .help("Seek to where you left off when reopening a video")
             }
 
             Section("Picture in Picture") {
@@ -229,20 +248,22 @@ private struct PrivacySettingsTab: View {
     @Bindable private var settings = AppSettings.shared
 
     private let allCategories: [(id: String, label: String, detail: String)] = [
-        ("sponsor",        "Sponsor",                "Paid promotions embedded in video"),
-        ("selfpromo",      "Self-promotion",          "Unpaid channel promotion"),
-        ("interaction",    "Interaction reminder",    "Like, subscribe, and bell reminders"),
-        ("intro",          "Intro / animation",       "Intro music or channel animation"),
-        ("outro",          "Outro / credits",         "End-screen cards and credits"),
-        ("preview",        "Preview / recap",         "Previews, recaps, or spoilers"),
-        ("music_offtopic", "Music: non-music section","Non-music content in music videos"),
-        ("filler",         "Filler / tangent",        "Off-topic filler content"),
+        ("sponsor",        "Sponsor",                  "Paid promotions embedded in video"),
+        ("selfpromo",      "Self-promotion",            "Unpaid channel promotion"),
+        ("interaction",    "Interaction reminder",      "Like, subscribe, and bell reminders"),
+        ("intro",          "Intro / animation",         "Intro music or channel animation"),
+        ("outro",          "Outro / credits",           "End-screen cards and credits"),
+        ("preview",        "Preview / recap",           "Previews, recaps, or spoilers"),
+        ("music_offtopic", "Music: non-music section",  "Non-music content in music videos"),
+        ("filler",         "Filler / tangent",          "Off-topic filler content"),
     ]
 
     var body: some View {
         Form {
             Section("SponsorBlock") {
                 Toggle("Skip sponsor segments automatically", isOn: $settings.sponsorBlockEnabled)
+                Text("Uses the community-powered SponsorBlock database. Only the video ID is sent to sponsor.ajay.app — no personal data.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if settings.sponsorBlockEnabled {
                 Section("Categories to skip") {
@@ -263,6 +284,81 @@ private struct PrivacySettingsTab: View {
         .formStyle(.grouped)
         .padding()
         .animation(.default, value: settings.sponsorBlockEnabled)
+    }
+}
+
+// MARK: - API / Connections Tab
+
+private struct APISettingsTab: View {
+    @Bindable private var settings = AppSettings.shared
+    @State private var testState: TestState = .idle
+
+    private enum TestState: Equatable {
+        case idle, testing
+        case ok(String, Int)
+        case fail(String)
+    }
+
+    var body: some View {
+        Form {
+            Section("Invidious Instance") {
+                TextField("https://inv.nadeko.net", text: $settings.primaryInstance)
+                    .textFieldStyle(.roundedBorder)
+                    .help("Leave blank to auto-rotate through built-in instances")
+                Toggle("Only use this instance", isOn: $settings.useOnlyPrimary)
+                    .disabled(settings.primaryInstance.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                HStack(spacing: 10) {
+                    Button("Test Connection") {
+                        testState = .testing
+                        Task { await runTest() }
+                    }
+                    .disabled(testState == .testing)
+                    if case .testing = testState {
+                        ProgressView().scaleEffect(0.7)
+                    } else {
+                        switch testState {
+                        case .ok(_, let ms):
+                            Label("Connected (\(ms) ms)", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green).font(.callout)
+                        case .fail(let msg):
+                            Label(msg, systemImage: "xmark.circle.fill")
+                                .foregroundStyle(.red).font(.callout)
+                        default: EmptyView()
+                        }
+                    }
+                }
+            }
+
+            Section("Performance") {
+                HStack {
+                    Text("Request Timeout")
+                    Spacer()
+                    Text("\(Int(settings.requestTimeout)) s")
+                        .monospacedDigit().foregroundStyle(.secondary)
+                }
+                Slider(value: $settings.requestTimeout, in: 5...60, step: 5).labelsHidden()
+                    .help("How long to wait before trying the next instance")
+            }
+
+            Section("Built-in Instances") {
+                ForEach(InvidiousAPI.defaultInstances, id: \.self) { inst in
+                    Text(inst).font(.caption).foregroundStyle(.secondary)
+                }
+                Text("Tried in order when no primary instance is set, or as fallback when one is.")
+                    .font(.caption2).foregroundStyle(.tertiary)
+            }
+        }
+        .formStyle(.grouped)
+        .padding()
+    }
+
+    private func runTest() async {
+        let target = settings.primaryInstance.trimmingCharacters(in: .whitespacesAndNewlines)
+        let instance = target.isEmpty ? InvidiousAPI.defaultInstances[0] : target
+        switch await InvidiousAPI.testInstance(instance) {
+        case .success(let (inst, ms)): testState = .ok(inst, ms)
+        case .failure(let e): testState = .fail(e.localizedDescription)
+        }
     }
 }
 
@@ -336,6 +432,7 @@ private struct AboutSettingsTab: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("drift").font(.title2.bold())
                         Text("Version \(appVersion) (\(buildNumber))").foregroundStyle(.secondary)
+                        Text("Native macOS YouTube client").font(.caption).foregroundStyle(.tertiary)
                     }
                 }
                 .padding(.vertical, 4)
@@ -349,7 +446,7 @@ private struct AboutSettingsTab: View {
             }
 
             Section("Privacy") {
-                Text("drift collects no data. Requests go directly to your configured Invidious instance. SponsorBlock requests only send the video ID to sponsor.ajay.app.")
+                Text("drift collects no data. All requests go directly to your configured Invidious instance. SponsorBlock requests only send the video ID to sponsor.ajay.app.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

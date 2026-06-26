@@ -107,13 +107,17 @@ struct ChannelView: View {
             if let ch = channel {
                 if store.isSubscribed(channelId) {
                     Button("Subscribed") {
-                        withAnimation(.spring(duration: 0.25)) { store.toggle(id: channelId, name: ch.author) }
+                        withAnimation(.spring(duration: 0.25)) {
+                            store.toggle(id: channelId, name: ch.author, thumbnailURL: channel?.thumbnailURL?.absoluteString ?? "")
+                        }
                     }
                     .buttonStyle(.bordered)
                     .padding(.bottom, 4)
                 } else {
                     Button("Subscribe") {
-                        withAnimation(.spring(duration: 0.25)) { store.toggle(id: channelId, name: ch.author) }
+                        withAnimation(.spring(duration: 0.25)) {
+                            store.toggle(id: channelId, name: ch.author, thumbnailURL: channel?.thumbnailURL?.absoluteString ?? "")
+                        }
                     }
                     .buttonStyle(.borderedProminent)
                     .padding(.bottom, 4)

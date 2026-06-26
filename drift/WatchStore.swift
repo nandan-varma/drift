@@ -36,8 +36,7 @@ struct WatchEntry: Codable, Identifiable {
     private init() { load() }
 
     func record(video: Video) {
-        let thumbURL = video.videoThumbnails.first(where: { $0.quality == "maxresdefault" })?.url
-            ?? video.videoThumbnails.first?.url ?? ""
+        let thumbURL = video.hqThumbnailURL.absoluteString  // always use CDN — Invidious-proxied URLs are unreliable
         let existing = history.first(where: { $0.videoId == video.videoId })
         let entry = WatchEntry(
             videoId: video.videoId, title: video.title, author: video.author, authorId: video.authorId,
@@ -51,8 +50,24 @@ struct WatchEntry: Codable, Identifiable {
         saveHistory()
     }
 
+    // Ensures video is in history with a stub so progress is tracked even if metadata fails.
+    // Empty title marks it as unresolved; record(video:) will fill it in once metadata loads.
+    func trackIfNeeded(videoId: String) {
+        guard !isWatched(videoId) else { return }
+        let entry = WatchEntry(
+            videoId: videoId, title: "", author: "", authorId: "",
+            thumbnailURLString: "https://i.ytimg.com/vi/\(videoId)/maxresdefault.jpg",
+            durationSeconds: 0, progressSeconds: 0, watchedAt: Date()
+        )
+        history.insert(entry, at: 0)
+        let max = AppSettings.shared.maxHistoryCount
+        if history.count > max { history = Array(history.prefix(max)) }
+        saveHistory()
+    }
+
     func updateProgress(videoId: String, seconds: Double) {
         guard seconds > 0 else { return }
+        trackIfNeeded(videoId: videoId)  // safety: ensure entry exists even if metadata failed
         if let i = history.firstIndex(where: { $0.videoId == videoId }) {
             history[i].progressSeconds = seconds
             history[i].watchedAt = Date()
@@ -82,8 +97,7 @@ struct WatchEntry: Codable, Identifiable {
 
     func addToWatchLater(_ video: Video) {
         guard !isInWatchLater(video.videoId) else { return }
-        let thumbURL = video.videoThumbnails.first(where: { $0.quality == "maxresdefault" })?.url
-            ?? video.videoThumbnails.first?.url ?? ""
+        let thumbURL = video.hqThumbnailURL.absoluteString
         let entry = WatchEntry(
             videoId: video.videoId, title: video.title, author: video.author, authorId: video.authorId,
             thumbnailURLString: thumbURL, durationSeconds: video.lengthSeconds,
