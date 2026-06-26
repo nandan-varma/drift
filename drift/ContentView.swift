@@ -3,6 +3,8 @@ import SwiftUI
 enum SidebarItem: String, CaseIterable, Identifiable {
     case home = "Home"
     case subscriptions = "Subscriptions"
+    case watchLater = "Watch Later"
+    case history = "History"
     var id: String { rawValue }
 }
 
@@ -16,14 +18,23 @@ struct ContentView: View {
     private var feedMode: FeedMode {
         if !committedQuery.isEmpty { return .search(committedQuery) }
         if sidebar == .subscriptions { return .subscriptions(store.channels.map(\.channelId)) }
+        if sidebar == .watchLater { return .watchLater }
+        if sidebar == .history { return .history }
         return .trending
     }
 
     var body: some View {
         NavigationSplitView {
             List(selection: $sidebar) {
-                Label("Home", systemImage: "house").tag(SidebarItem.home)
-                Label("Subscriptions", systemImage: "person.2").tag(SidebarItem.subscriptions)
+                Section {
+                    Label("Home", systemImage: "house").tag(SidebarItem.home)
+                    Label("Subscriptions", systemImage: "person.2").tag(SidebarItem.subscriptions)
+                }
+
+                Section("Library") {
+                    Label("Watch Later", systemImage: "bookmark").tag(SidebarItem.watchLater)
+                    Label("History", systemImage: "clock.arrow.circlepath").tag(SidebarItem.history)
+                }
 
                 if !store.channels.isEmpty {
                     Section("Subscribed") {

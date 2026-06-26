@@ -4,6 +4,7 @@ import SwiftUI
 struct driftApp: App {
     @State private var store = SubscriptionStore()
     @State private var settings = AppSettings.shared
+    @State private var watchStore = WatchStore.shared
     @State private var showYtDlpAlert = false
 
     var body: some Scene {
@@ -11,6 +12,7 @@ struct driftApp: App {
             ContentView()
                 .environment(store)
                 .environment(settings)
+                .environment(watchStore)
                 .onAppear {
                     showYtDlpAlert = !YtDlpBridge.checkInstalled()
                 }
@@ -24,6 +26,7 @@ struct driftApp: App {
         Settings {
             SettingsView()
                 .environment(settings)
+                .environment(watchStore)
         }
     }
 }

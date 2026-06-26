@@ -177,4 +177,6 @@ enum FeedMode: Equatable {
     case trending
     case search(String)
     case subscriptions([String])
+    case history
+    case watchLater
 }

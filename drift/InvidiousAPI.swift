@@ -48,8 +48,8 @@ enum InvidiousAPI {
         try await fetch(path: "/api/v1/videos/\(id)")
     }
 
-    static func comments(videoId: String) async throws -> CommentsResponse {
-        try await fetch(path: "/api/v1/comments/\(videoId)")
+    static func comments(videoId: String, sortBy: String = "top") async throws -> CommentsResponse {
+        try await fetch(path: "/api/v1/comments/\(videoId)?sort_by=\(sortBy)")
     }
 
     static func moreComments(videoId: String, continuation: String) async throws -> CommentsResponse {

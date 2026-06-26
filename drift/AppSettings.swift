@@ -24,6 +24,23 @@ import Foundation
     var preferredQuality: String = "best" {
         didSet { UserDefaults.standard.set(preferredQuality, forKey: "preferredQuality") }
     }
+    var defaultPlaybackSpeed: Float = 1.0 {
+        didSet { UserDefaults.standard.set(defaultPlaybackSpeed, forKey: "defaultPlaybackSpeed") }
+    }
+    var loopVideos: Bool = false {
+        didSet { UserDefaults.standard.set(loopVideos, forKey: "loopVideos") }
+    }
+    var autoPlay: Bool = true {
+        didSet { UserDefaults.standard.set(autoPlay, forKey: "autoPlay") }
+    }
+
+    // Library
+    var maxHistoryCount: Int = 200 {
+        didSet { UserDefaults.standard.set(maxHistoryCount, forKey: "maxHistoryCount") }
+    }
+    var defaultViewMode: String = "grid" {
+        didSet { UserDefaults.standard.set(defaultViewMode, forKey: "defaultViewMode") }
+    }
 
     // Privacy / SponsorBlock
     var sponsorBlockEnabled: Bool = true {
@@ -42,6 +59,11 @@ import Foundation
         if let v = d.string(forKey: "trendingRegion") { trendingRegion = v }
         if let v = d.string(forKey: "ytDlpCustomPath") { ytDlpCustomPath = v }
         if let v = d.string(forKey: "preferredQuality") { preferredQuality = v }
+        let spd = d.float(forKey: "defaultPlaybackSpeed"); if spd > 0 { defaultPlaybackSpeed = spd }
+        if d.object(forKey: "loopVideos") != nil { loopVideos = d.bool(forKey: "loopVideos") }
+        if d.object(forKey: "autoPlay") != nil { autoPlay = d.bool(forKey: "autoPlay") }
+        let cnt = d.integer(forKey: "maxHistoryCount"); if cnt > 0 { maxHistoryCount = cnt }
+        if let vm = d.string(forKey: "defaultViewMode") { defaultViewMode = vm }
         if d.object(forKey: "sponsorBlockEnabled") != nil { sponsorBlockEnabled = d.bool(forKey: "sponsorBlockEnabled") }
         if let cats = d.stringArray(forKey: "sponsorBlockCategories") { sponsorBlockCategories = cats }
     }
@@ -55,12 +77,10 @@ import Foundation
     }
 
     func resetToDefaults() {
-        primaryInstance = ""
-        useOnlyPrimary = false
-        requestTimeout = 10
-        trendingRegion = "US"
-        ytDlpCustomPath = ""
-        preferredQuality = "best"
+        primaryInstance = ""; useOnlyPrimary = false; requestTimeout = 10; trendingRegion = "US"
+        ytDlpCustomPath = ""; preferredQuality = "best"
+        defaultPlaybackSpeed = 1.0; loopVideos = false; autoPlay = true
+        maxHistoryCount = 200; defaultViewMode = "grid"
         sponsorBlockEnabled = true
         sponsorBlockCategories = ["sponsor", "selfpromo", "interaction", "intro", "outro", "preview"]
     }
