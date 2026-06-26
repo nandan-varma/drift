@@ -28,9 +28,14 @@ struct ContentView: View {
                 if !store.channels.isEmpty {
                     Section("Subscribed") {
                         ForEach(store.channels) { ch in
-                            Button(ch.name) {
+                            Button {
                                 sidebar = nil
                                 navPath = [.channel(ch.channelId)]
+                            } label: {
+                                HStack(spacing: 8) {
+                                    initialsCircle(ch.name)
+                                    Text(ch.name).lineLimit(1)
+                                }
                             }
                             .buttonStyle(.plain)
                         }
@@ -64,4 +69,17 @@ struct ContentView: View {
             searchQuery = ""
         }
     }
+}
+
+private func initialsCircle(_ name: String) -> some View {
+    let palette: [Color] = [.blue, .indigo, .purple, .pink, .orange, .teal, .green, .red]
+    let hash = name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+    let color = palette[abs(hash) % palette.count]
+    let initial = String(name.first ?? "?").uppercased()
+    return Text(initial)
+        .font(.system(size: 10, weight: .semibold))
+        .foregroundStyle(.white)
+        .frame(width: 20, height: 20)
+        .background(color)
+        .clipShape(Circle())
 }

@@ -57,10 +57,9 @@ struct Video: Decodable, Identifiable, Hashable {
     var bestThumbnailURL: URL? {
         let order = ["maxresdefault", "sddefault", "high", "medium", "default"]
         for q in order {
-            if let t = videoThumbnails.first(where: { $0.quality == q }),
-               let url = URL(string: t.url) { return url }
+            if let t = videoThumbnails.first(where: { $0.quality == q }) { return httpsURL(t.url) }
         }
-        return videoThumbnails.first.flatMap { URL(string: $0.url) }
+        return videoThumbnails.first.flatMap { httpsURL($0.url) }
     }
 
     func formattedDuration() -> String {
@@ -103,8 +102,8 @@ struct Channel: Decodable, Identifiable {
         latestVideos = (try? c.decodeIfPresent([Video].self, forKey: .latestVideos)) ?? []
     }
 
-    var thumbnailURL: URL? { authorThumbnails.last.flatMap { URL(string: $0.url) } }
-    var bannerURL: URL? { authorBanners.first.flatMap { URL(string: $0.url) } }
+    var thumbnailURL: URL? { authorThumbnails.last.flatMap { httpsURL($0.url) } }
+    var bannerURL: URL? { authorBanners.first.flatMap { httpsURL($0.url) } }
 }
 
 struct Comment: Decodable, Identifiable {
@@ -133,7 +132,7 @@ struct Comment: Decodable, Identifiable {
         authorThumbnails = (try? c.decodeIfPresent([Thumbnail].self, forKey: .authorThumbnails)) ?? []
     }
 
-    var avatarURL: URL? { authorThumbnails.last.flatMap { URL(string: $0.url) } }
+    var avatarURL: URL? { authorThumbnails.last.flatMap { httpsURL($0.url) } }
 }
 
 struct CommentsResponse: Decodable {
@@ -157,6 +156,16 @@ struct SponsorSegment: Decodable {
 
     var start: Double { segment.first ?? 0 }
     var end: Double { segment.count > 1 ? segment[1] : (segment.first ?? 0) }
+}
+
+// Invidious instances often embed internal http://host:3000 URLs in JSON responses.
+// Upgrade them to HTTPS and strip the internal port so ATS accepts them.
+private func httpsURL(_ s: String) -> URL? {
+    guard !s.isEmpty else { return nil }
+    guard s.hasPrefix("http://"), var c = URLComponents(string: s) else { return URL(string: s) }
+    c.scheme = "https"
+    c.port = nil
+    return c.url
 }
 
 enum NavDestination: Hashable {

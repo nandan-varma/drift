@@ -13,121 +13,202 @@ struct VideoView: View {
     @State private var sponsorObserver: Any?
     @State private var streamError: String?
     @State private var isLoadingStream = true
-    @State private var descriptionExpanded = false
+    @State private var isLoadingMeta = true
     @State private var isLoadingMoreComments = false
+    @State private var descriptionExpanded = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                // Player
-                Group {
-                    if let player {
-                        VideoPlayer(player: player)
-                            .aspectRatio(16/9, contentMode: .fit)
-                    } else if isLoadingStream {
-                        Rectangle()
-                            .fill(.black)
-                            .aspectRatio(16/9, contentMode: .fit)
-                            .overlay { ProgressView().tint(.white) }
-                    } else {
-                        Rectangle()
-                            .fill(.black)
-                            .aspectRatio(16/9, contentMode: .fit)
-                            .overlay {
-                                VStack(spacing: 8) {
-                                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.white)
-                                    Text(streamError ?? "Playback failed").foregroundStyle(.white).font(.caption)
-                                }
-                                .padding()
+        HStack(alignment: .top, spacing: 0) {
+            playerPane
+            Divider()
+            infoPane
+                .frame(width: 320)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .navigationTitle(video?.title ?? "")
+        .navigationSubtitle(video?.author ?? "")
+        .task { await loadAll() }
+        .onDisappear { cleanup() }
+    }
+
+    // MARK: - Player pane (left)
+
+    private var playerPane: some View {
+        ZStack {
+            Color.black
+
+            if let player {
+                VideoPlayer(player: player)
+                    .aspectRatio(16/9, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+            } else if isLoadingStream {
+                ZStack {
+                    // show blurred thumbnail while stream is fetching
+                    if let url = video?.bestThumbnailURL {
+                        AsyncImage(url: url) { phase in
+                            if case .success(let img) = phase {
+                                img.resizable().aspectRatio(16/9, contentMode: .fit)
+                                    .blur(radius: 16).clipped()
                             }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .aspectRatio(16/9, contentMode: .fit)
                     }
+                    ProgressView().tint(.white).scaleEffect(1.4)
                 }
-
-                if let video {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(video.title).font(.title3.bold())
-
-                        HStack(alignment: .center) {
-                            NavigationLink(value: NavDestination.channel(video.authorId)) {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "person.circle.fill")
-                                        .font(.title2)
-                                        .foregroundStyle(.secondary)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(video.author).font(.subheadline.weight(.medium))
-                                    }
-                                }
-                            }
-                            .buttonStyle(.plain)
-
-                            Spacer()
-
-                            if store.isSubscribed(video.authorId) {
-                                Button("Subscribed") { store.toggle(id: video.authorId, name: video.author) }
-                                    .buttonStyle(.bordered)
-                            } else {
-                                Button("Subscribe") { store.toggle(id: video.authorId, name: video.author) }
-                                    .buttonStyle(.borderedProminent)
-                            }
-                        }
-
-                        let meta = [video.formattedViewCount(), video.publishedText,
-                                    video.likeCount > 0 ? formatCount(video.likeCount) + " likes" : ""]
-                            .filter { !$0.isEmpty }.joined(separator: " · ")
-                        if !meta.isEmpty {
-                            Text(meta).font(.caption).foregroundStyle(.secondary)
-                        }
-
-                        if !video.description.isEmpty {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(video.description)
-                                    .font(.callout)
-                                    .lineLimit(descriptionExpanded ? nil : 3)
-                                Button(descriptionExpanded ? "Show less" : "Show more") {
-                                    withAnimation { descriptionExpanded.toggle() }
-                                }
-                                .font(.caption.weight(.medium))
-                            }
-                            .padding(12)
-                            .background(.secondary.opacity(0.08))
-                            .cornerRadius(8)
-                        }
-
-                        Divider()
-
-                        if !comments.isEmpty {
-                            Text("Comments").font(.headline)
-                            ForEach(comments) { comment in
-                                CommentRow(comment: comment)
-                                Divider()
-                            }
-                            if let cont = continuation {
-                                Button(isLoadingMoreComments ? "Loading…" : "Load more comments") {
-                                    guard !isLoadingMoreComments else { return }
-                                    Task { await loadMoreComments(cont) }
-                                }
-                                .disabled(isLoadingMoreComments)
-                                .frame(maxWidth: .infinity)
-                            }
-                        }
-                    }
-                    .padding()
-                } else if isLoadingStream {
-                    ProgressView().frame(maxWidth: .infinity).padding()
+                .frame(maxWidth: .infinity)
+                .aspectRatio(16/9, contentMode: .fit)
+            } else {
+                VStack(spacing: 12) {
+                    Image(systemName: "play.slash")
+                        .font(.system(size: 40))
+                        .foregroundStyle(.white.opacity(0.7))
+                    Text(streamError ?? "Playback failed")
+                        .foregroundStyle(.white.opacity(0.8))
+                        .font(.callout)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 300)
                 }
+                .frame(maxWidth: .infinity)
+                .aspectRatio(16/9, contentMode: .fit)
             }
         }
-        .navigationTitle(video?.title ?? "")
-        .task { await loadAll() }
-        .onDisappear {
-            player?.pause()
-            if let obs = sponsorObserver { player?.removeTimeObserver(obs) }
-            sponsorObserver = nil
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Info pane (right sidebar)
+
+    private var infoPane: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if let video {
+                    // Title
+                    Text(video.title)
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .padding([.horizontal, .top])
+
+                    // Channel row
+                    HStack(spacing: 10) {
+                        NavigationLink(value: NavDestination.channel(video.authorId)) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "person.circle.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(.secondary)
+                                Text(video.author)
+                                    .font(.subheadline.weight(.medium))
+                                    .lineLimit(1)
+                            }
+                        }
+                        .buttonStyle(.plain)
+
+                        Spacer()
+
+                        if store.isSubscribed(video.authorId) {
+                            Button("Subscribed") {
+                                withAnimation(.spring(duration: 0.25)) {
+                                    store.toggle(id: video.authorId, name: video.author)
+                                }
+                            }
+                            .buttonStyle(.bordered).controlSize(.small)
+                        } else {
+                            Button("Subscribe") {
+                                withAnimation(.spring(duration: 0.25)) {
+                                    store.toggle(id: video.authorId, name: video.author)
+                                }
+                            }
+                            .buttonStyle(.borderedProminent).controlSize(.small)
+                        }
+                    }
+                    .padding(.horizontal)
+                    .padding(.top, 8)
+
+                    // Stats
+                    let meta = [video.formattedViewCount(), video.publishedText,
+                                video.likeCount > 0 ? formatCount(video.likeCount) + " likes" : ""]
+                        .filter { !$0.isEmpty }.joined(separator: " · ")
+                    if !meta.isEmpty {
+                        Text(meta)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal)
+                            .padding(.top, 4)
+                    }
+
+                    // Description
+                    if !video.description.isEmpty {
+                        Divider().padding([.horizontal, .top])
+                        DisclosureGroup(isExpanded: $descriptionExpanded) {
+                            Text(video.description)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 6)
+                        } label: {
+                            Text("Description")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .padding(.horizontal)
+                        .padding(.vertical, 10)
+                    }
+                } else if isLoadingMeta {
+                    HStack {
+                        ProgressView()
+                        Text("Loading…").foregroundStyle(.secondary).font(.callout)
+                    }
+                    .padding()
+                }
+
+                // Comments
+                Divider().padding(.horizontal)
+                commentsSection
+            }
+        }
+        .background(Color(NSColor.windowBackgroundColor))
+    }
+
+    @ViewBuilder
+    private var commentsSection: some View {
+        if !comments.isEmpty {
+            HStack {
+                Text("Comments")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("\(comments.count)").font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 10)
+
+            ForEach(comments) { comment in
+                CommentRow(comment: comment)
+                    .padding(.horizontal)
+                Divider().padding(.leading, 56)
+            }
+
+            // auto-load more on scroll
+            if let cont = continuation {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .id(cont)
+                    .onAppear {
+                        guard !isLoadingMoreComments else { return }
+                        Task { await loadMoreComments(cont) }
+                    }
+            }
+        } else if isLoadingMeta {
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                .padding()
         }
     }
 
+    // MARK: - Data loading
+
     private func loadAll() async {
-        isLoadingStream = true
+        isLoadingStream = true; isLoadingMeta = true
         async let streamTask = YtDlpBridge.streamURL(for: videoId)
         async let videoTask = InvidiousAPI.video(id: videoId)
         async let commentsTask = InvidiousAPI.comments(videoId: videoId)
@@ -139,6 +220,7 @@ struct VideoView: View {
             continuation = c.continuation
         }
         sponsorSegments = await sponsorTask
+        isLoadingMeta = false
 
         do {
             let url = try await streamTask
@@ -191,6 +273,12 @@ struct VideoView: View {
             continuation = nil
         }
     }
+
+    private func cleanup() {
+        player?.pause()
+        if let obs = sponsorObserver { player?.removeTimeObserver(obs) }
+        sponsorObserver = nil
+    }
 }
 
 private func formatCount(_ n: Int) -> String {
@@ -208,25 +296,34 @@ struct CommentRow: View {
                 if case .success(let img) = phase {
                     img.resizable().scaledToFill()
                 } else {
-                    Image(systemName: "person.circle.fill").foregroundStyle(.secondary)
+                    Image(systemName: "person.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(.quaternary)
                 }
             }
-            .frame(width: 36, height: 36)
+            .frame(width: 32, height: 32)
             .clipShape(Circle())
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(comment.author).font(.caption.weight(.semibold))
-                    Text("·").foregroundStyle(.secondary)
-                    Text(comment.publishedText).font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(comment.author)
+                        .font(.caption.weight(.semibold))
+                    Text(comment.publishedText)
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
                 }
-                Text(comment.content).font(.callout)
+                Text(comment.content)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
                 if comment.likeCount > 0 {
                     Label(formatCount(comment.likeCount), systemImage: "hand.thumbsup")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 2)
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 8)
     }
 }
