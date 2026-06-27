@@ -9,18 +9,19 @@ actor APICache {
 
     private var memory: [String: Entry] = [:]
     private let maxMemory: Int
-    private let diskURL: URL
+    private let diskURL: URL?
     private var saveTask: Task<Void, Never>?
 
     init(maxMemory: Int = 200) {
         self.maxMemory = maxMemory
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-        self.diskURL = caches.appendingPathComponent("com.nandanvarma.drift.apicache.json")
-        Task { await loadFromDisk() }
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        self.diskURL = caches?.appendingPathComponent("com.nandanvarma.drift.apicache.json")
+        if diskURL != nil { Task { await loadFromDisk() } }
     }
 
     private func loadFromDisk() {
-        guard let data = try? Data(contentsOf: diskURL),
+        guard let url = diskURL,
+              let data = try? Data(contentsOf: url),
               let entries = try? JSONDecoder().decode([String: Entry].self, from: data)
         else { return }
         // Only load entries that haven't expired
@@ -29,8 +30,8 @@ actor APICache {
     }
 
     private func saveToDisk() {
-        guard let data = try? JSONEncoder().encode(memory) else { return }
-        try? data.write(to: diskURL, options: .atomic)
+        guard let url = diskURL, let data = try? JSONEncoder().encode(memory) else { return }
+        try? data.write(to: url, options: .atomic)
     }
 
     func get(_ key: String) -> Data? {
@@ -64,7 +65,7 @@ actor APICache {
 
     func clear() {
         memory.removeAll()
-        try? FileManager.default.removeItem(at: diskURL)
+        if let url = diskURL { try? FileManager.default.removeItem(at: url) }
     }
 
     private func evictIfNeeded() {

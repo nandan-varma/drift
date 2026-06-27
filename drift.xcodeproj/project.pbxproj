@@ -6,11 +6,27 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXContainerItemProxy section */
+		A27E66A42FEFA526006261CB /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A27E65742FEE5D18006261CB /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A27E657B2FEE5D18006261CB;
+			remoteInfo = drift;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		396EFF92781F402A8366BF4E /* driftTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = driftTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A27E657C2FEE5D18006261CB /* drift.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = drift.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		61EA5AEBB661424486094600 /* driftTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = driftTests;
+			sourceTree = "<group>";
+		};
 		A27E657E2FEE5D18006261CB /* drift */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = drift;
@@ -19,6 +35,13 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		84D6BC4ED4144C0FB8ACCC5C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		A27E65792FEE5D18006261CB /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -33,6 +56,7 @@
 			isa = PBXGroup;
 			children = (
 				A27E657E2FEE5D18006261CB /* drift */,
+				61EA5AEBB661424486094600 /* driftTests */,
 				A27E657D2FEE5D18006261CB /* Products */,
 			);
 			sourceTree = "<group>";
@@ -41,6 +65,7 @@
 			isa = PBXGroup;
 			children = (
 				A27E657C2FEE5D18006261CB /* drift.app */,
+				396EFF92781F402A8366BF4E /* driftTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -48,6 +73,29 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		49B99E61AFAA40B7BC203AA7 /* driftTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B41D179DC534414997974BE6 /* Build configuration list for PBXNativeTarget "driftTests" */;
+			buildPhases = (
+				DE5C548112E241A8A786793E /* Sources */,
+				84D6BC4ED4144C0FB8ACCC5C /* Frameworks */,
+				797D72E508774963ADE884A3 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				8FC21C0A7CDA44C5A783F961 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				61EA5AEBB661424486094600 /* driftTests */,
+			);
+			name = driftTests;
+			packageProductDependencies = (
+			);
+			productName = driftTests;
+			productReference = 396EFF92781F402A8366BF4E /* driftTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		A27E657B2FEE5D18006261CB /* drift */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = A27E65872FEE5D19006261CB /* Build configuration list for PBXNativeTarget "drift" */;
@@ -80,6 +128,9 @@
 				LastSwiftUpdateCheck = 2650;
 				LastUpgradeCheck = 2650;
 				TargetAttributes = {
+					49B99E61AFAA40B7BC203AA7 = {
+						CreatedOnToolsVersion = 26.5;
+					};
 					A27E657B2FEE5D18006261CB = {
 						CreatedOnToolsVersion = 26.5;
 					};
@@ -100,11 +151,19 @@
 			projectRoot = "";
 			targets = (
 				A27E657B2FEE5D18006261CB /* drift */,
+				49B99E61AFAA40B7BC203AA7 /* driftTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		797D72E508774963ADE884A3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		A27E657A2FEE5D18006261CB /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -122,9 +181,42 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DE5C548112E241A8A786793E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		8FC21C0A7CDA44C5A783F961 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A27E657B2FEE5D18006261CB /* drift */;
+			targetProxy = A27E66A42FEFA526006261CB /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
+		0BEFCD6BFD56463D894EBDC2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 72CW7UW6RB;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.5;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nandanvarma.driftTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/drift.app/Contents/MacOS/drift";
+			};
+			name = Debug;
+		};
 		A27E65852FEE5D19006261CB /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -311,6 +403,24 @@
 			};
 			name = Release;
 		};
+		B6027564EA9B46509DCF297A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 72CW7UW6RB;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.5;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nandanvarma.driftTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/drift.app/Contents/MacOS/drift";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -328,6 +438,15 @@
 			buildConfigurations = (
 				A27E65882FEE5D19006261CB /* Debug */,
 				A27E65892FEE5D19006261CB /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B41D179DC534414997974BE6 /* Build configuration list for PBXNativeTarget "driftTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0BEFCD6BFD56463D894EBDC2 /* Debug */,
+				B6027564EA9B46509DCF297A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

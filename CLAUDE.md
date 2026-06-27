@@ -17,7 +17,17 @@ xcodebuild -project drift.xcodeproj -scheme drift -configuration Debug build
 brew install yt-dlp
 ```
 
-There is no test target. There is no linter configured.
+```bash
+# Run tests
+xcodebuild -project drift.xcodeproj -scheme drift -configuration Debug test
+```
+
+**Linter:** SwiftLint is configured via `.swiftlint.yml`. Run with:
+```bash
+swiftlint --strict
+```
+
+**CI:** GitHub Actions workflow at `.github/workflows/ci.yml` runs build + test on push/PR.
 
 ## Architecture
 

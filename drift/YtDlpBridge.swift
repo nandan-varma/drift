@@ -25,15 +25,16 @@ enum YtDlpBridge {
     nonisolated private static func which(_ name: String) -> String? {
         let process = Process()
         let pipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/bin/bash")
-        process.arguments = ["-l", "-c", "which \(name)"]
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/which")
+        process.arguments = [name]
         process.standardOutput = pipe
         do {
             try process.run()
             process.waitUntilExit()
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             let path = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return path?.isEmpty == false && FileManager.default.fileExists(atPath: path!) ? path : nil
+            guard let path, !path.isEmpty, FileManager.default.fileExists(atPath: path) else { return nil }
+            return path
         } catch { return nil }
     }
 

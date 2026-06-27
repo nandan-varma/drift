@@ -1,0 +1,77 @@
+disabled_rules:
+  - trailing_comma
+  - todo
+  - nesting
+
+opt_in_rules:
+  - force_unwrapping
+  - file_length
+  - function_body_length
+  - type_body_length
+  - closing_brace
+  - opening_brace
+  - return_arrow_whitespace
+  - operator_usage_whitespace
+  - sorted_imports
+
+force_cast: error
+force_try: error
+force_unwrapping:
+  severity: error
+
+file_length:
+  warning: 500
+  error: 800
+  ignore_comment_only_lines: true
+
+function_body_length:
+  warning: 100
+  error: 150
+
+type_body_length:
+  warning: 400
+  error: 600
+
+line_length:
+  warning: 160
+  error: 200
+
+identifier_name:
+  allowed_symbols: ["_"]
+  excluded:
+    - id
+    - url
+    - ttl
+    - key
+
+type_name:
+  excluded:
+    - id
+
+custom_rules:
+  no_force_optionals:
+    name: "No Force Optionals"
+    regex: '(\.\w+!|as!\s|\w+\?!|try!\s)'
+    match_kinds:
+      - identifier
+      - keyword
+      - comment
+    message: "Force unwrapping/force-try is not allowed"
+    severity: error
+
+  decode_if_present_convention:
+    name: "decodeIfPresent Convention"
+    regex: 'try c\.decode\(T\.self, forKey:'
+    match_kinds:
+      - identifier
+      - keyword
+    message: "Use decodeIfPresent for non-optional properties to match codebase convention"
+    severity: warning
+
+  comment_convention:
+    name: "No Comments Convention"
+    regex: '^\s*//'
+    match_kinds:
+      - comment
+    message: "Do not add comments to code"
+    severity: warning

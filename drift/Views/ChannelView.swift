@@ -11,17 +11,40 @@ struct ChannelView: View {
     @State private var hasMore = true
     @State private var page = 1
     @State private var descriptionExpanded = false
+    @State private var loadError: String?
 
     private let columns = [GridItem(.adaptive(minimum: 280, maximum: 420))]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                bannerHeader
-                if !videos.isEmpty || !isLoading {
-                    videosSection
-                } else {
-                    ProgressView().frame(maxWidth: .infinity).padding(40)
+        Group {
+            if let err = loadError, videos.isEmpty {
+                VStack(spacing: 16) {
+                    Image(systemName: "wifi.exclamationmark")
+                        .font(.system(size: 48)).foregroundStyle(.secondary)
+                    Text("Couldn't load channel")
+                        .font(.title3.weight(.semibold))
+                    Text(err)
+                        .font(.callout).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center).frame(maxWidth: 360)
+                    Button {
+                        Task { await load() }
+                    } label: {
+                        Label("Try Again", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        bannerHeader
+                        if isLoading && videos.isEmpty {
+                            ProgressView().frame(maxWidth: .infinity).padding(40)
+                        } else {
+                            videosSection
+                        }
+                    }
                 }
             }
         }
@@ -180,12 +203,19 @@ struct ChannelView: View {
 
     private func load() async {
         isLoading = true
-        async let ch = api.channel(id: channelId)
-        async let vids = api.channelVideos(id: channelId, page: 1, sortBy: .newest)
-        channel = try? await ch
-        let loaded = (try? await vids) ?? ChannelVideosResponse(videos: [], continuation: nil)
-        videos = loaded.videos.isEmpty ? (channel?.latestVideos ?? []) : loaded.videos
-        hasMore = loaded.continuation != nil || !loaded.videos.isEmpty
+        loadError = nil
+        do {
+            async let ch = api.channel(id: channelId)
+            async let vids = api.channelVideos(id: channelId, page: 1, sortBy: .newest)
+            channel = try await ch
+            let loaded = try await vids
+            videos = loaded.videos.isEmpty ? (channel?.latestVideos ?? []) : loaded.videos
+            hasMore = loaded.continuation != nil || !loaded.videos.isEmpty
+        } catch {
+            if videos.isEmpty {
+                loadError = error.localizedDescription
+            }
+        }
         isLoading = false
     }
 

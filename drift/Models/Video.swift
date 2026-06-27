@@ -138,7 +138,26 @@ struct AdaptiveFormat: Decodable {
              container, encoding, qualityLabel, resolution, fps, audioQuality, audioSampleRate, audioChannels
     }
 
-
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        index = try? c.decodeIfPresent(String.self, forKey: .index)
+        bitrate = try? c.decodeIfPresent(String.self, forKey: .bitrate)
+        initial = try? c.decodeIfPresent(String.self, forKey: .initial)
+        url = (try c.decodeIfPresent(String.self, forKey: .url)) ?? ""
+        itag = (try c.decodeIfPresent(String.self, forKey: .itag)) ?? ""
+        type = (try c.decodeIfPresent(String.self, forKey: .type)) ?? ""
+        clen = try? c.decodeIfPresent(String.self, forKey: .clen)
+        lmt = try? c.decodeIfPresent(String.self, forKey: .lmt)
+        projectionType = try? c.decodeIfPresent(String.self, forKey: .projectionType)
+        container = try? c.decodeIfPresent(String.self, forKey: .container)
+        encoding = try? c.decodeIfPresent(String.self, forKey: .encoding)
+        qualityLabel = try? c.decodeIfPresent(String.self, forKey: .qualityLabel)
+        resolution = try? c.decodeIfPresent(String.self, forKey: .resolution)
+        fps = try? c.decodeIfPresent(Int.self, forKey: .fps)
+        audioQuality = try? c.decodeIfPresent(String.self, forKey: .audioQuality)
+        audioSampleRate = try? c.decodeIfPresent(String.self, forKey: .audioSampleRate)
+        audioChannels = try? c.decodeIfPresent(Int.self, forKey: .audioChannels)
+    }
 }
 
 struct FormatStream: Decodable {
@@ -330,6 +349,36 @@ extension VideoDetail {
             isUpcoming: isUpcoming, premiereTimestamp: premiereTimestamp,
             hasCaptions: !captions.isEmpty, isNew: false
         )
+    }
+}
+
+// MARK: - Storyboard helpers
+
+extension Storyboard {
+    func sheetURL(index: Int) -> URL? {
+        URL(string: templateUrl.replacingOccurrences(of: "$M", with: "\(index)"))
+    }
+
+    func framePosition(at time: Double) -> (sheet: Int, row: Int, col: Int)? {
+        guard interval > 0, count > 0 else { return nil }
+        let frameIndex = Int(time / Double(interval))
+        let sheetIndex = frameIndex / count
+        let localIndex = frameIndex % count
+        let cols = storyboardWidth / width
+        guard cols > 0 else { return nil }
+        let row = localIndex / cols
+        let col = localIndex % cols
+        return (sheetIndex, row, col)
+    }
+}
+
+// MARK: - AdaptiveFormat helpers
+
+extension AdaptiveFormat {
+    var qualityLabelGroup: String {
+        if let ql = qualityLabel, !ql.isEmpty { return ql }
+        if let res = resolution, !res.isEmpty { return res }
+        return "Unknown"
     }
 }
 

@@ -1,0 +1,47 @@
+{
+  "videoId": "dQw4w9WgXcQ",
+  "title": "Rick Astley - Never Gonna Give You Up",
+  "author": "Rick Astley",
+  "authorId": "UCuAXFkgsw1L7xaCfnd5JJOw",
+  "authorUrl": "/channel/UCuAXFkgsw1L7xaCfnd5JJOw",
+  "authorVerified": true,
+  "videoThumbnails": [
+    {"quality": "maxres", "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg", "width": 1280, "height": 720}
+  ],
+  "authorThumbnails": [
+    {"quality": "default", "url": "https://yt3.ggpht.com/photo.jpg", "width": 88, "height": 88}
+  ],
+  "storyboards": [],
+  "description": "The official video.",
+  "descriptionHtml": "<p>The official video.</p>",
+  "published": 1199145600,
+  "publishedText": "15 years ago",
+  "keywords": ["music", "rickroll"],
+  "viewCount": 1500000000,
+  "likeCount": 15000000,
+  "dislikeCount": 0,
+  "paid": false,
+  "premium": false,
+  "isFamilyFriendly": true,
+  "allowedRegions": ["US"],
+  "genre": "Music",
+  "genreUrl": "/music",
+  "subCountText": "15.2M subscribers",
+  "lengthSeconds": 212,
+  "allowRatings": true,
+  "rating": 4.9,
+  "isListed": true,
+  "liveNow": false,
+  "isPostLiveDvr": false,
+  "isUpcoming": false,
+  "dashUrl": "",
+  "adaptiveFormats": [
+    {"index": "0", "bitrate": "100000", "init": "init", "url": "https://example.com/video.m3u8", "itag": "18", "type": "video/mp4", "clen": "1000", "lmt": "0", "projectionType": "rectangular", "container": "mp4", "encoding": "h264", "qualityLabel": "360p", "resolution": "640x360", "fps": 30, "audioQuality": "AUDIO_QUALITY_MEDIUM", "audioSampleRate": "44100", "audioChannels": 2}
+  ],
+  "formatStreams": [
+    {"url": "https://example.com/video.mp4", "itag": "18", "type": "video/mp4", "quality": "medium", "bitrate": "100000", "container": "mp4", "encoding": "h264", "qualityLabel": "360p", "resolution": "640x360", "size": "640x360"}
+  ],
+  "captions": [],
+  "musicTracks": [],
+  "recommendedVideos": []
+}

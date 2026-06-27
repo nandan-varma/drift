@@ -34,7 +34,7 @@ struct WatchEntry: Codable, Identifiable {
     private let historyKey = "drift.history"
     private let watchLaterKey = "drift.watchLater"
 
-    private init() { load() }
+    init() { load() }
 
     func record(video: VideoObject) {
         let thumbURL = video.hqThumbnailURL.absoluteString

@@ -24,6 +24,8 @@ struct FeedView: View {
     @State private var searchDuration = AppSettings.shared.searchDurationFilter
     @State private var searchDate = AppSettings.shared.searchDateFilter
 
+    private static let subFeedCache = NSCache<NSString, NSArray>()
+
     enum ViewMode { case grid, list }
 
     private let columns = [GridItem(.adaptive(minimum: 280, maximum: 420))]
@@ -391,7 +393,7 @@ struct FeedView: View {
             let result = try await fetchPage(1)
             videos = result
             switch mode {
-            case .trending, .popular: hasMore = false
+            case .trending, .popular, .subscriptions: hasMore = false
             default: hasMore = !result.isEmpty
             }
         } catch {
@@ -430,7 +432,11 @@ struct FeedView: View {
             }
         case .subscriptions(let ids):
             guard !ids.isEmpty else { return [] }
-            return try await withThrowingTaskGroup(of: [VideoObject].self) { group in
+            let cacheKey = ids.joined() as NSString
+            if p == 1, let cached = Self.subFeedCache.object(forKey: cacheKey) as? [VideoObject] {
+                return cached
+            }
+            let result = try await withThrowingTaskGroup(of: [VideoObject].self) { group in
                 for id in ids.prefix(20) {
                     group.addTask {
                         (try? await api.channelVideos(id: id, page: 1, sortBy: .newest).videos) ?? []
@@ -440,230 +446,10 @@ struct FeedView: View {
                 for try await batch in group { all += batch }
                 return all.sorted { $0.published > $1.published }
             }
+            if p == 1 { Self.subFeedCache.setObject(result as NSArray, forKey: cacheKey) }
+            return result
         case .history, .watchLater:
             return []
         }
-    }
-}
-
-// MARK: - Continue Watching card
-
-struct ContinueWatchingCard: View {
-    let entry: WatchEntry
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ZStack(alignment: .bottom) {
-                AsyncImage(url: entry.asVideo.bestThumbnailURL) { phase in
-                    if case .success(let img) = phase {
-                        img.resizable().aspectRatio(16/9, contentMode: .fill)
-                    } else {
-                        Rectangle().fill(.secondary.opacity(0.15))
-                            .overlay { Image(systemName: "play.rectangle").foregroundStyle(.quaternary) }
-                    }
-                }
-                .frame(width: 220, height: 124)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-
-                Rectangle().fill(Color.red)
-                    .frame(width: max(220 * entry.progressFraction, entry.progressSeconds > 0 ? 4 : 0), height: 4)
-                    .frame(width: 220, height: 4, alignment: .leading)
-            }
-            .frame(width: 220, height: 124)
-
-            Text(entry.title)
-                .font(.caption.weight(.medium))
-                .lineLimit(2)
-                .frame(width: 220, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text(entry.author)
-                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-        }
-        .frame(width: 220)
-    }
-}
-
-// MARK: - Video card (grid)
-
-struct VideoCard: View {
-    let video: VideoObject
-    @Environment(WatchStore.self) private var watchStore
-    @State private var isHovered = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            thumbnailView
-            metaView
-        }
-        .scaleEffect(isHovered ? 1.025 : 1.0)
-        .shadow(color: .black.opacity(isHovered ? 0.12 : 0), radius: 12, y: 4)
-        .animation(.easeOut(duration: 0.15), value: isHovered)
-        .onHover { isHovered = $0 }
-        .padding(.bottom, 4)
-    }
-
-    private var thumbnailView: some View {
-        AsyncImage(url: video.cardThumbnailURL) { phase in
-            switch phase {
-            case .success(let img):
-                img.resizable().aspectRatio(16/9, contentMode: .fill)
-            default:
-                Rectangle().fill(.secondary.opacity(0.12))
-                    .overlay { Image(systemName: "photo").foregroundStyle(.tertiary) }
-                    .aspectRatio(16/9, contentMode: .fit)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .aspectRatio(16/9, contentMode: .fit)
-        .clipped()
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(alignment: .bottomTrailing) {
-            let dur = video.formattedDuration()
-            if !dur.isEmpty {
-                Text(dur)
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 5).padding(.vertical, 2)
-                    .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 4))
-                    .foregroundStyle(.white)
-                    .padding(6)
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            if video.liveNow {
-                Text("LIVE")
-                    .font(.caption2.weight(.bold)).foregroundStyle(.white)
-                    .padding(.horizontal, 6).padding(.vertical, 3)
-                    .background(Color.red, in: RoundedRectangle(cornerRadius: 4))
-                    .padding(6)
-            }
-        }
-        .overlay(alignment: .topTrailing) {
-            if let secs = watchStore.progress(for: video.videoId),
-               video.lengthSeconds > 0, secs / Double(video.lengthSeconds) >= 0.9 {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.white, Color.secondary.opacity(0.85))
-                    .font(.callout).padding(6)
-            }
-        }
-        .overlay(alignment: .bottom) {
-            progressBar
-        }
-    }
-
-    @ViewBuilder
-    private var progressBar: some View {
-        if let secs = watchStore.progress(for: video.videoId), secs > 0, video.lengthSeconds > 0 {
-            GeometryReader { geo in
-                Rectangle()
-                    .fill(Color.red)
-                    .frame(width: max(geo.size.width * min(secs / Double(video.lengthSeconds), 1), 4), height: 3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(height: 3)
-        }
-    }
-
-    private var metaView: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(video.title)
-                .font(.subheadline.weight(.medium))
-                .lineLimit(2)
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text(video.author)
-                .font(.caption).foregroundStyle(.secondary)
-
-            let meta = [video.formattedViewCount(), video.publishedText]
-                .filter { !$0.isEmpty }.joined(separator: " · ")
-            if !meta.isEmpty {
-                Text(meta).font(.caption).foregroundStyle(.tertiary)
-            }
-        }
-    }
-}
-
-// MARK: - Video list row
-
-struct VideoListRow: View {
-    let video: VideoObject
-    @Environment(WatchStore.self) private var watchStore
-
-    var body: some View {
-        HStack(spacing: 12) {
-            ZStack(alignment: .bottomTrailing) {
-                AsyncImage(url: video.hqThumbnailURL) { phase in
-                    switch phase {
-                    case .success(let img):
-                        img.resizable().aspectRatio(16/9, contentMode: .fill)
-                    default:
-                        Rectangle().fill(.secondary.opacity(0.12))
-                            .overlay { Image(systemName: "photo").foregroundStyle(.tertiary) }
-                    }
-                }
-                .frame(width: 160, height: 90)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-
-                let dur = video.formattedDuration()
-                if !dur.isEmpty {
-                    Text(dur)
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 4).padding(.vertical, 2)
-                        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 3))
-                        .foregroundStyle(.white)
-                        .padding(4)
-                }
-            }
-            .overlay(alignment: .topLeading) {
-                if video.liveNow {
-                    Text("LIVE")
-                        .font(.caption2.weight(.bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(Color.red, in: RoundedRectangle(cornerRadius: 3))
-                        .padding(4)
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                if let secs = watchStore.progress(for: video.videoId),
-                   video.lengthSeconds > 0, secs / Double(video.lengthSeconds) >= 0.9 {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.white, Color.secondary.opacity(0.85))
-                        .font(.caption).padding(4)
-                }
-            }
-            .overlay(alignment: .bottom) {
-                if let secs = watchStore.progress(for: video.videoId), secs > 0, video.lengthSeconds > 0 {
-                    GeometryReader { geo in
-                        Rectangle().fill(Color.red)
-                            .frame(width: max(geo.size.width * min(secs / Double(video.lengthSeconds), 1), 4), height: 3)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(height: 3)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(video.title)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(video.author)
-                    .font(.caption).foregroundStyle(.secondary)
-
-                let meta = [video.formattedViewCount(), video.publishedText]
-                    .filter { !$0.isEmpty }.joined(separator: " · ")
-                if !meta.isEmpty {
-                    Text(meta).font(.caption2).foregroundStyle(.tertiary)
-                }
-            }
-
-            Spacer()
-        }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 4)
-        Divider()
-            .padding(.leading, 172)
     }
 }
