@@ -11,7 +11,6 @@ struct ChannelEntry: Codable, Identifiable {
         self.channelId = channelId; self.name = name; self.thumbnailURLString = thumbnailURLString
     }
 
-    // Custom decode for backward compat — old stored data lacks thumbnailURLString
     enum CodingKeys: String, CodingKey { case channelId, name, thumbnailURLString }
 
     init(from decoder: Decoder) throws {

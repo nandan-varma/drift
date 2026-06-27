@@ -47,6 +47,7 @@ struct VideoView: View {
     let videoId: String
     @Environment(SubscriptionStore.self) private var store
     @Environment(WatchStore.self) private var watchStore
+    @Environment(\.apiClient) private var api
 
     // Player
     @State private var player: AVPlayer?
@@ -59,8 +60,8 @@ struct VideoView: View {
     @State private var positionObserver: Any?
 
     // Metadata
-    @State private var video: Video?
-    @State private var channel: Channel?
+    @State private var video: VideoDetail?
+    @State private var channel: ChannelDetail?
     @State private var isLoadingMeta = true
     @State private var videoLoadError: String?
 
@@ -81,11 +82,6 @@ struct VideoView: View {
     // Commands bridge
     @State private var controller = PlayerController()
 
-    enum CommentSort: String, CaseIterable {
-        case top, new
-        var label: String { self == .top ? "Top" : "Newest" }
-    }
-
     private let speeds: [Float] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
 
     var body: some View {
@@ -94,6 +90,7 @@ struct VideoView: View {
             Divider()
             scrollContent
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(video?.title ?? "")
         .navigationSubtitle(video?.author ?? "")
         .toolbar { toolbarContent }
@@ -137,7 +134,7 @@ struct VideoView: View {
                 if watchStore.isInWatchLater(videoId) {
                     watchStore.removeFromWatchLater(videoId)
                 } else if let v = video {
-                    watchStore.addToWatchLater(v)
+                    watchStore.addToWatchLater(v.asVideoObject)
                 }
             } label: {
                 Label(
@@ -169,7 +166,6 @@ struct VideoView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if isLoadingStream {
                 ZStack {
-                    // Use CDN thumbnail directly — always loads fast, never goes through Invidious proxy
                     AsyncImage(url: URL(string: "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg")!) { phase in
                         if case .success(let img) = phase {
                             img.resizable().scaledToFill().clipped().blur(radius: 16)
@@ -257,7 +253,6 @@ struct VideoView: View {
 
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(video.author).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                // Show sub count immediately from video response, update once channel loads
                                 if let sub = channel?.subCountText, !sub.isEmpty {
                                     Text(sub).font(.caption).foregroundStyle(.secondary)
                                 } else if !video.subCountText.isEmpty {
@@ -312,7 +307,7 @@ struct VideoView: View {
                     .padding(.horizontal).padding(.vertical, 10)
                 }
 
-                // Music credits — shown for music videos when the API includes track metadata
+                // Music credits
                 if !video.musicTracks.isEmpty {
                     Divider().padding(.horizontal)
                     VStack(alignment: .leading, spacing: 6) {
@@ -383,7 +378,7 @@ struct VideoView: View {
 
     // MARK: - Related
 
-    private func relatedSection(_ videos: [Video]) -> some View {
+    private func relatedSection(_ videos: [VideoObject]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Related").font(.subheadline.weight(.semibold))
                 .padding(.horizontal).padding(.top, 4).padding(.bottom, 8)
@@ -481,7 +476,6 @@ struct VideoView: View {
         isLoadingComments = true
         WatchStore.shared.trackIfNeeded(videoId: videoId)
 
-        // Reclaim from mini player if same video; stop it if different video
         if MiniPlayerState.shared.videoId == videoId, let p = MiniPlayerState.shared.reclaim() {
             player = p
             controller.player = p
@@ -497,14 +491,12 @@ struct VideoView: View {
             MiniPlayerState.shared.deactivate()
         }
 
-        // Start stream in parallel with meta
         isLoadingStream = true
-        async let streamTask = YtDlpBridge.streamURL(for: videoId)
         await loadMeta()
 
         do {
-            let url = try await streamTask
-            let p = AVPlayer(url: url)
+            let url = try await streamURL()
+            let p = makePlayer(url: url)
             player = p
             playbackRate = AppSettings.shared.defaultPlaybackSpeed
             isLooping = AppSettings.shared.loopVideos
@@ -535,14 +527,43 @@ struct VideoView: View {
         isLoadingStream = false
     }
 
+    private func makePlayer(url: URL) -> AVPlayer {
+        let headers = ["User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                       "Referer": "https://www.youtube.com/"]
+        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        return AVPlayer(playerItem: AVPlayerItem(asset: asset))
+    }
+
+    private func streamURL() async throws -> URL {
+        if let url = try? await YtDlpBridge.streamURL(for: videoId) { return url }
+        if let u = video?.hlsUrl, let url = URL(string: u), url.scheme != nil { return url }
+        for fs in video?.formatStreams ?? [] {
+            if let url = URL(string: fs.url), url.scheme != nil { return url }
+        }
+        for af in video?.adaptiveFormats ?? [] {
+            if af.type.hasPrefix("video/"), let url = URL(string: af.url), url.scheme != nil { return url }
+        }
+        for base in api.instances {
+            let baseURL = base.hasSuffix("/") ? String(base.dropLast()) : base
+            guard let url = URL(string: "\(baseURL)/latestversion?id=\(videoId)") else { continue }
+            var req = URLRequest(url: url, timeoutInterval: 5)
+            req.httpMethod = "HEAD"
+            if let (_, resp) = try? await URLSession.shared.data(for: req),
+               let http = resp as? HTTPURLResponse, (200...302).contains(http.statusCode) {
+                return url
+            }
+        }
+        throw APIError.noInstances
+    }
+
     private func loadMeta() async {
-        async let videoTask    = InvidiousAPI.video(id: videoId)
-        async let commentsTask = InvidiousAPI.comments(videoId: videoId, sortBy: commentSort.rawValue)
+        async let videoTask    = api.video(id: videoId)
+        async let commentsTask = api.comments(videoId: videoId, sortBy: commentSort, source: .youtube)
         async let sponsorTask  = fetchSponsorSegments()
         do {
             let v = try await videoTask
-            video = v; videoLoadError = nil; WatchStore.shared.record(video: v)
-            Task { channel = try? await InvidiousAPI.channel(id: v.authorId) }
+            video = v; videoLoadError = nil; WatchStore.shared.record(video: v.asVideoObject)
+            Task { channel = try? await api.channel(id: v.authorId) }
         } catch { videoLoadError = error.localizedDescription }
         if let c = try? await commentsTask { comments = c.comments; continuation = c.continuation }
         sponsorSegments = await sponsorTask
@@ -564,7 +585,7 @@ struct VideoView: View {
         isLoadingComments = true
         comments = []; continuation = nil
         defer { isLoadingComments = false }
-        if let c = try? await InvidiousAPI.comments(videoId: videoId, sortBy: commentSort.rawValue) {
+        if let c = try? await api.comments(videoId: videoId, sortBy: commentSort, source: .youtube) {
             comments = c.comments; continuation = c.continuation
         }
     }
@@ -603,7 +624,7 @@ struct VideoView: View {
     private func loadMoreComments(_ cont: String) async {
         isLoadingMoreComments = true
         defer { isLoadingMoreComments = false }
-        if let resp = try? await InvidiousAPI.moreComments(videoId: videoId, continuation: cont) {
+        if let resp = try? await api.moreComments(videoId: videoId, continuation: cont) {
             comments += resp.comments; continuation = resp.continuation
         } else {
             continuation = nil
@@ -613,12 +634,11 @@ struct VideoView: View {
     private func cleanup() {
         let pos = player?.currentTime().seconds ?? 0
         if let v = video {
-            WatchStore.shared.record(video: v)
+            WatchStore.shared.record(video: v.asVideoObject)
             if pos > 5 { WatchStore.shared.updateProgress(videoId: videoId, seconds: pos) }
         }
         controller.player = nil
 
-        // Hand off to mini player if playing or buffering, so audio/progress continue
         if let p = player, p.timeControlStatus != .paused, let v = video {
             var tObs: [Any] = []
             var ncObs: [Any] = []
@@ -664,21 +684,19 @@ private struct NativeVideoPlayer: NSViewRepresentable {
         }
 
         func handle(_ event: NSEvent) -> NSEvent? {
-            // Pass through to text fields (search bar, comments, etc.)
             let r = NSApp.keyWindow?.firstResponder
             guard !(r is NSTextView || r is NSTextField) else { return event }
             guard let c = controller else { return event }
 
-            // Only intercept unmodified keys — let ⌘← etc. reach the menu system
             guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return event }
 
             switch event.keyCode {
             case 49: c.togglePlayPause()  // Space
-            case 123: c.seek(by: -5)      // ← arrow  (-5s, YouTube default)
-            case 124: c.seek(by: 5)       // → arrow  (+5s)
-            case 38:  c.seek(by: -10)     // J        (-10s, YouTube)
-            case 40:  c.togglePlayPause() // K        (play/pause, YouTube)
-            case 37:  c.seek(by: 10)      // L        (+10s, YouTube)
+            case 123: c.seek(by: -5)      // ←
+            case 124: c.seek(by: 5)       // →
+            case 38:  c.seek(by: -10)     // J
+            case 40:  c.togglePlayPause() // K
+            case 37:  c.seek(by: 10)      // L
             case 46:  c.toggleMute()      // M
             case 3:   c.enterFullScreen() // F
             default: return event
@@ -696,7 +714,6 @@ private struct NativeVideoPlayer: NSViewRepresentable {
         let c = context.coordinator
         c.controller = controller
         c.start()
-        // Grab focus so AVPlayerView's own controls (volume Up/Down, fullscreen button) also work
         DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
         return view
     }

@@ -19,7 +19,6 @@ import AVKit
         self.timeObservers = timeObservers; self.ncObservers = ncObservers
     }
 
-    // Caller owns observers after reclaim and must re-wire them
     func reclaim() -> AVPlayer? {
         guard let p = player else { return nil }
         for obs in timeObservers { p.removeTimeObserver(obs) }
@@ -51,6 +50,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
 
 struct ContentView: View {
     @Environment(SubscriptionStore.self) private var store
+    @Environment(\.apiClient) private var api
     @State private var miniPlayer = MiniPlayerState.shared
     @State private var sidebar: SidebarItem? = .home
     @State private var searchQuery = ""
@@ -165,7 +165,7 @@ struct ContentView: View {
             suggestionTask = Task {
                 try? await Task.sleep(for: .milliseconds(300))
                 guard !Task.isCancelled else { return }
-                if let s = try? await InvidiousAPI.searchSuggestions(query: q) {
+                if let s = try? await api.searchSuggestions(query: q) {
                     await MainActor.run { suggestions = s }
                 }
             }
@@ -230,6 +230,9 @@ private struct MiniPlayerBar: View {
         .background(.ultraThinMaterial)
         .overlay(alignment: .top) { Divider() }
         .onAppear { isPlaying = miniPlayer.player?.timeControlStatus != .paused }
+        .onReceive(NotificationCenter.default.publisher(for: AVPlayer.rateDidChangeNotification)) { _ in
+            isPlaying = miniPlayer.player?.timeControlStatus != .paused
+        }
     }
 }
 

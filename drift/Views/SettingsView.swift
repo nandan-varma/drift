@@ -291,6 +291,7 @@ private struct PrivacySettingsTab: View {
 
 private struct APISettingsTab: View {
     @Bindable private var settings = AppSettings.shared
+    @Environment(\.apiClient) private var api
     @State private var testState: TestState = .idle
 
     private enum TestState: Equatable {
@@ -341,7 +342,7 @@ private struct APISettingsTab: View {
             }
 
             Section("Built-in Instances") {
-                ForEach(InvidiousAPI.defaultInstances, id: \.self) { inst in
+                ForEach(api.defaultInstances, id: \.self) { inst in
                     Text(inst).font(.caption).foregroundStyle(.secondary)
                 }
                 Text("Tried in order when no primary instance is set, or as fallback when one is.")
@@ -354,8 +355,8 @@ private struct APISettingsTab: View {
 
     private func runTest() async {
         let target = settings.primaryInstance.trimmingCharacters(in: .whitespacesAndNewlines)
-        let instance = target.isEmpty ? InvidiousAPI.defaultInstances[0] : target
-        switch await InvidiousAPI.testInstance(instance) {
+        let instance = target.isEmpty ? api.defaultInstances[0] : target
+        switch await api.testInstance(instance) {
         case .success(let (inst, ms)): testState = .ok(inst, ms)
         case .failure(let e): testState = .fail(e.localizedDescription)
         }

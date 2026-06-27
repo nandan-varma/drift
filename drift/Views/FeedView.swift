@@ -7,8 +7,9 @@ struct FeedView: View {
     let mode: FeedMode
     @Environment(SubscriptionStore.self) private var store
     @Environment(WatchStore.self) private var watchStore
+    @Environment(\.apiClient) private var api
 
-    @State private var videos: [Video] = []
+    @State private var videos: [VideoObject] = []
     @State private var isLoading = false
     @State private var error: String?
     @State private var page = 1
@@ -37,11 +38,11 @@ struct FeedView: View {
         let minFrac = s.continueWatchingMinPct / 100
         let maxFrac = s.continueWatchingMaxPct / 100
         return watchStore.history.filter {
-            guard !$0.title.isEmpty else { return false }  // skip unresolved stubs
+            guard !$0.title.isEmpty else { return false }
             if $0.durationSeconds > 0 {
                 return $0.progressFraction > minFrac && $0.progressFraction < maxFrac
             }
-            return $0.progressSeconds > 30  // unknown duration: require 30s watched
+            return $0.progressSeconds > 30
         }
     }
 
@@ -49,7 +50,7 @@ struct FeedView: View {
         !searchDuration.isEmpty || !searchDate.isEmpty || searchSort != "relevance"
     }
 
-    private var displayVideos: [Video] {
+    private var displayVideos: [VideoObject] {
         switch mode {
         case .history:    return watchStore.history.filter { !$0.title.isEmpty }.map { $0.asVideo }
         case .watchLater: return watchStore.watchLater.filter { !$0.title.isEmpty }.map { $0.asVideo }
@@ -119,7 +120,6 @@ struct FeedView: View {
         .navigationTitle(navTitle)
         .toolbar { toolbarItems }
         .task(id: mode) {
-            // Reset search filters to defaults when entering search mode
             if case .search = mode {
                 searchSort = AppSettings.shared.searchSortBy
                 searchDuration = AppSettings.shared.searchDurationFilter
@@ -150,7 +150,6 @@ struct FeedView: View {
 
     @ToolbarContentBuilder
     private var toolbarItems: some ToolbarContent {
-        // Trending category picker
         if case .trending = mode {
             ToolbarItem(placement: .principal) {
                 Picker("Category", selection: $trendingType) {
@@ -166,7 +165,6 @@ struct FeedView: View {
             }
         }
 
-        // Search filter controls
         if case .search = mode {
             ToolbarItem(placement: .automatic) {
                 Picker("Sort", selection: $searchSort) {
@@ -229,7 +227,7 @@ struct FeedView: View {
             .help(viewMode == .grid ? "Switch to list view" : "Switch to grid view")
 
             Button {
-                Task { await InvidiousAPI.clearCache(); await loadInitial() }
+                Task { await api.clearCache(); await loadInitial() }
             } label: {
                 Label("Refresh", systemImage: "arrow.clockwise")
             }
@@ -266,7 +264,7 @@ struct FeedView: View {
     // MARK: - Context menu
 
     @ViewBuilder
-    private func videoContextMenu(for video: Video) -> some View {
+    private func videoContextMenu(for video: VideoObject) -> some View {
         Button {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString("https://youtu.be/\(video.videoId)", forType: .string)
@@ -412,24 +410,33 @@ struct FeedView: View {
         } catch { hasMore = false }
     }
 
-    private func fetchPage(_ p: Int) async throws -> [Video] {
+    private func fetchPage(_ p: Int) async throws -> [VideoObject] {
         switch mode {
         case .trending:
-            return try await InvidiousAPI.trending(type: trendingType)
+            let type = TrendingType(rawValue: trendingType) ?? .default
+            return try await api.trending(type: type, region: AppSettings.shared.trendingRegion)
         case .popular:
-            return try await InvidiousAPI.popular()
+            return try await api.popular()
         case .search(let query):
-            return try await InvidiousAPI.search(
-                query: query, page: p,
-                sort: searchSort, duration: searchDuration, date: searchDate
-            )
+            let sort = SearchSort(rawValue: searchSort) ?? .relevance
+            let dur = searchDuration.isEmpty ? nil : DurationFilter(rawValue: searchDuration)
+            let date = searchDate.isEmpty ? nil : DateFilter(rawValue: searchDate)
+            let results = try await api.search(query: query, page: p, sort: sort,
+                                                duration: dur, date: date,
+                                                type: .all, features: [], region: "US")
+            return results.compactMap {
+                if case .video(let v) = $0 { return v }
+                return nil
+            }
         case .subscriptions(let ids):
             guard !ids.isEmpty else { return [] }
-            return try await withThrowingTaskGroup(of: [Video].self) { group in
-                for id in ids.prefix(8) {
-                    group.addTask { (try? await InvidiousAPI.channelVideos(id: id)) ?? [] }
+            return try await withThrowingTaskGroup(of: [VideoObject].self) { group in
+                for id in ids.prefix(20) {
+                    group.addTask {
+                        (try? await api.channelVideos(id: id, page: 1, sortBy: .newest).videos) ?? []
+                    }
                 }
-                var all: [Video] = []
+                var all: [VideoObject] = []
                 for try await batch in group { all += batch }
                 return all.sorted { $0.published > $1.published }
             }
@@ -480,7 +487,7 @@ struct ContinueWatchingCard: View {
 // MARK: - Video card (grid)
 
 struct VideoCard: View {
-    let video: Video
+    let video: VideoObject
     @Environment(WatchStore.self) private var watchStore
     @State private var isHovered = false
 
@@ -580,7 +587,7 @@ struct VideoCard: View {
 // MARK: - Video list row
 
 struct VideoListRow: View {
-    let video: Video
+    let video: VideoObject
     @Environment(WatchStore.self) private var watchStore
 
     var body: some View {

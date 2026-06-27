@@ -3,9 +3,10 @@ import SwiftUI
 struct ChannelView: View {
     let channelId: String
     @Environment(SubscriptionStore.self) private var store
+    @Environment(\.apiClient) private var api
 
-    @State private var channel: Channel?
-    @State private var videos: [Video] = []
+    @State private var channel: ChannelDetail?
+    @State private var videos: [VideoObject] = []
     @State private var isLoading = true
     @State private var hasMore = true
     @State private var page = 1
@@ -32,7 +33,6 @@ struct ChannelView: View {
 
     private var bannerHeader: some View {
         ZStack(alignment: .bottomLeading) {
-            // Banner or gradient fallback
             Group {
                 if let bannerURL = channel?.bannerURL {
                     AsyncImage(url: bannerURL) { phase in
@@ -51,19 +51,16 @@ struct ChannelView: View {
             .clipped()
         }
         .overlay(alignment: .bottom) {
-            // Fade gradient so avatar is readable over banner
             LinearGradient(colors: [.clear, .black.opacity(0.25)], startPoint: .top, endPoint: .bottom)
                 .frame(height: 60)
         }
-        // Channel info row below banner — avatar overlaps into banner via negative top padding
-        .padding(.bottom, 52)  // space for avatar overlap
+        .padding(.bottom, 52)
         .overlay(alignment: .bottomLeading) {
             channelInfoRow.offset(y: 44)
         }
     }
 
     private var bannerPlaceholder: some View {
-        // Deterministic gradient per channel
         let palette: [(Color, Color)] = [
             (.blue, .purple), (.teal, .green), (.orange, .red),
             (.indigo, .blue), (.mint, .teal), (.pink, .orange)
@@ -76,7 +73,6 @@ struct ChannelView: View {
 
     private var channelInfoRow: some View {
         HStack(alignment: .bottom, spacing: 14) {
-            // Avatar — overlaps banner
             AsyncImage(url: channel?.thumbnailURL) { phase in
                 if case .success(let img) = phase {
                     img.resizable().scaledToFill()
@@ -131,7 +127,6 @@ struct ChannelView: View {
 
     private var videosSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Optional channel description
             if let ch = channel, !ch.description.isEmpty {
                 DisclosureGroup(isExpanded: $descriptionExpanded) {
                     Text(ch.description)
@@ -148,7 +143,6 @@ struct ChannelView: View {
                 Divider()
             }
 
-            // Videos grid header
             HStack {
                 Text("Videos")
                     .font(.headline)
@@ -186,21 +180,24 @@ struct ChannelView: View {
 
     private func load() async {
         isLoading = true
-        async let ch = InvidiousAPI.channel(id: channelId)
-        async let vids = InvidiousAPI.channelVideos(id: channelId, page: 1)
+        async let ch = api.channel(id: channelId)
+        async let vids = api.channelVideos(id: channelId, page: 1, sortBy: .newest)
         channel = try? await ch
-        let loaded = (try? await vids) ?? []
-        videos = loaded.isEmpty ? (channel?.latestVideos ?? []) : loaded
-        hasMore = !loaded.isEmpty
+        let loaded = (try? await vids) ?? ChannelVideosResponse(videos: [], continuation: nil)
+        videos = loaded.videos.isEmpty ? (channel?.latestVideos ?? []) : loaded.videos
+        hasMore = loaded.continuation != nil || !loaded.videos.isEmpty
         isLoading = false
     }
 
     private func loadMore() async {
         guard hasMore && !isLoading else { return }
+        isLoading = true; defer { isLoading = false }
         let next = page + 1
-        if let more = try? await InvidiousAPI.channelVideos(id: channelId, page: next), !more.isEmpty {
-            videos += more
+        if let resp = try? await api.channelVideos(id: channelId, page: next, sortBy: .newest),
+           !resp.videos.isEmpty {
+            videos += resp.videos
             page = next
+            hasMore = resp.continuation != nil
         } else {
             hasMore = false
         }

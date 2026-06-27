@@ -8,10 +8,9 @@ struct driftApp: App {
     @State private var showYtDlpAlert = false
 
     init() {
-        // Larger shared cache so thumbnails and API responses survive navigation without re-fetching
         URLCache.shared = URLCache(
-            memoryCapacity: 64 * 1024 * 1024,   // 64 MB RAM
-            diskCapacity:  512 * 1024 * 1024,   // 512 MB disk
+            memoryCapacity: 64 * 1024 * 1024,
+            diskCapacity:  512 * 1024 * 1024,
             directory: nil
         )
     }
@@ -22,6 +21,7 @@ struct driftApp: App {
                 .environment(store)
                 .environment(settings)
                 .environment(watchStore)
+                .environment(\.apiClient, InvidiousAPIClient())
                 .onAppear {
                     showYtDlpAlert = !YtDlpBridge.checkInstalled()
                 }
@@ -53,7 +53,6 @@ struct PlaybackCommands: Commands {
 
             Divider()
 
-            // ⌘← / ⌘→ follow QuickTime / macOS media app convention
             Button("Skip Back 10 Seconds") { ctrl?.seek(by: -10) }
                 .keyboardShortcut(.leftArrow, modifiers: .command)
                 .disabled(ctrl?.player == nil)
@@ -62,7 +61,6 @@ struct PlaybackCommands: Commands {
                 .keyboardShortcut(.rightArrow, modifiers: .command)
                 .disabled(ctrl?.player == nil)
 
-            // ⌘⌥← / ⌘⌥→ for finer 5-second jumps
             Button("Skip Back 5 Seconds") { ctrl?.seek(by: -5) }
                 .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
                 .disabled(ctrl?.player == nil)

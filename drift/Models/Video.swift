@@ -1,0 +1,346 @@
+import Foundation
+
+// MARK: - VideoObject (common across list endpoints)
+
+struct VideoObject: Decodable, Identifiable, Hashable {
+    let videoId: String
+    let title: String
+    let author: String
+    let authorId: String
+    let authorUrl: String
+    let authorVerified: Bool
+    let videoThumbnails: [Thumbnail]
+    let authorThumbnails: [Thumbnail]
+    let description: String
+    let descriptionHtml: String
+    let viewCount: Int64
+    let viewCountText: String
+    let lengthSeconds: Int
+    let published: Int64
+    let publishedText: String
+    let liveNow: Bool
+    let premium: Bool
+    let paid: Bool
+    let isUpcoming: Bool
+    let premiereTimestamp: Int64?
+    let hasCaptions: Bool
+    let isNew: Bool
+
+    var id: String { videoId }
+
+    enum CodingKeys: String, CodingKey {
+        case videoId, title, author, authorId, authorUrl, authorVerified, videoThumbnails,
+             authorThumbnails, description, descriptionHtml, viewCount, viewCountText,
+             lengthSeconds, published, publishedText, liveNow, premium, paid,
+             isUpcoming, premiereTimestamp, hasCaptions, isNew
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        videoId        = (try c.decodeIfPresent(String.self, forKey: .videoId)) ?? ""
+        title          = (try c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+        author         = (try c.decodeIfPresent(String.self, forKey: .author)) ?? ""
+        authorId       = (try c.decodeIfPresent(String.self, forKey: .authorId)) ?? ""
+        authorUrl      = (try c.decodeIfPresent(String.self, forKey: .authorUrl)) ?? ""
+        authorVerified = (try c.decodeIfPresent(Bool.self, forKey: .authorVerified)) ?? false
+        videoThumbnails = (try c.decodeIfPresent([Thumbnail].self, forKey: .videoThumbnails)) ?? []
+        authorThumbnails = (try c.decodeIfPresent([Thumbnail].self, forKey: .authorThumbnails)) ?? []
+        description    = (try c.decodeIfPresent(String.self, forKey: .description)) ?? ""
+        descriptionHtml = (try c.decodeIfPresent(String.self, forKey: .descriptionHtml)) ?? ""
+        viewCount      = (try c.decodeIfPresent(Int64.self, forKey: .viewCount)) ?? 0
+        viewCountText  = (try c.decodeIfPresent(String.self, forKey: .viewCountText)) ?? ""
+        lengthSeconds  = (try c.decodeIfPresent(Int.self, forKey: .lengthSeconds)) ?? 0
+        published      = (try c.decodeIfPresent(Int64.self, forKey: .published)) ?? 0
+        publishedText  = (try c.decodeIfPresent(String.self, forKey: .publishedText)) ?? ""
+        liveNow        = (try c.decodeIfPresent(Bool.self, forKey: .liveNow)) ?? false
+        premium        = (try c.decodeIfPresent(Bool.self, forKey: .premium)) ?? false
+        paid           = (try c.decodeIfPresent(Bool.self, forKey: .paid)) ?? false
+        isUpcoming     = (try c.decodeIfPresent(Bool.self, forKey: .isUpcoming)) ?? false
+        premiereTimestamp = try? c.decodeIfPresent(Int64.self, forKey: .premiereTimestamp)
+        hasCaptions    = (try c.decodeIfPresent(Bool.self, forKey: .hasCaptions)) ?? false
+        isNew          = (try c.decodeIfPresent(Bool.self, forKey: .isNew)) ?? false
+    }
+
+    // Convenience initializer for manual construction (e.g. WatchEntry.asVideo)
+    init(videoId: String, title: String = "", author: String = "", authorId: String = "",
+         authorUrl: String = "", authorVerified: Bool = false,
+         videoThumbnails: [Thumbnail] = [], authorThumbnails: [Thumbnail] = [],
+         description: String = "", descriptionHtml: String = "",
+         viewCount: Int64 = 0, viewCountText: String = "", lengthSeconds: Int = 0,
+         published: Int64 = 0, publishedText: String = "",
+         liveNow: Bool = false, premium: Bool = false, paid: Bool = false,
+         isUpcoming: Bool = false, premiereTimestamp: Int64? = nil,
+         hasCaptions: Bool = false, isNew: Bool = false) {
+        self.videoId = videoId; self.title = title; self.author = author; self.authorId = authorId
+        self.authorUrl = authorUrl; self.authorVerified = authorVerified
+        self.videoThumbnails = videoThumbnails; self.authorThumbnails = authorThumbnails
+        self.description = description; self.descriptionHtml = descriptionHtml
+        self.viewCount = viewCount; self.viewCountText = viewCountText
+        self.lengthSeconds = lengthSeconds; self.published = published; self.publishedText = publishedText
+        self.liveNow = liveNow; self.premium = premium; self.paid = paid
+        self.isUpcoming = isUpcoming; self.premiereTimestamp = premiereTimestamp
+        self.hasCaptions = hasCaptions; self.isNew = isNew
+    }
+}
+
+// MARK: - Video sub-types
+
+struct Storyboard: Decodable {
+    let url: String
+    let templateUrl: String
+    let width: Int
+    let height: Int
+    let count: Int
+    let interval: Int
+    let storyboardWidth: Int
+    let storyboardHeight: Int
+    let storyboardCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case url, templateUrl, width, height, count, interval, storyboardWidth, storyboardHeight, storyboardCount
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        url = (try c.decodeIfPresent(String.self, forKey: .url)) ?? ""
+        templateUrl = (try c.decodeIfPresent(String.self, forKey: .templateUrl)) ?? ""
+        width = (try c.decodeIfPresent(Int.self, forKey: .width)) ?? 0
+        height = (try c.decodeIfPresent(Int.self, forKey: .height)) ?? 0
+        count = (try c.decodeIfPresent(Int.self, forKey: .count)) ?? 0
+        interval = (try c.decodeIfPresent(Int.self, forKey: .interval)) ?? 0
+        storyboardWidth = (try c.decodeIfPresent(Int.self, forKey: .storyboardWidth)) ?? 0
+        storyboardHeight = (try c.decodeIfPresent(Int.self, forKey: .storyboardHeight)) ?? 0
+        storyboardCount = (try c.decodeIfPresent(Int.self, forKey: .storyboardCount)) ?? 0
+    }
+}
+
+struct AdaptiveFormat: Decodable {
+    let index: String?
+    let bitrate: String?
+    let initial: String?
+    let url: String
+    let itag: String
+    let type: String
+    let clen: String?
+    let lmt: String?
+    let projectionType: String?
+    let container: String?
+    let encoding: String?
+    let qualityLabel: String?
+    let resolution: String?
+    let fps: Int?
+    let audioQuality: String?
+    let audioSampleRate: String?
+    let audioChannels: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case index, bitrate, initial = "init", url, itag, type, clen, lmt, projectionType,
+             container, encoding, qualityLabel, resolution, fps, audioQuality, audioSampleRate, audioChannels
+    }
+
+
+}
+
+struct FormatStream: Decodable {
+    let url: String
+    let itag: String
+    let type: String
+    let quality: String
+    let bitrate: String?
+    let container: String
+    let encoding: String
+    let qualityLabel: String
+    let resolution: String
+    let size: String
+
+    enum CodingKeys: String, CodingKey {
+        case url, itag, type, quality, bitrate, container, encoding, qualityLabel, resolution, size
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        url = (try c.decodeIfPresent(String.self, forKey: .url)) ?? ""
+        itag = (try c.decodeIfPresent(String.self, forKey: .itag)) ?? ""
+        type = (try c.decodeIfPresent(String.self, forKey: .type)) ?? ""
+        quality = (try c.decodeIfPresent(String.self, forKey: .quality)) ?? ""
+        bitrate = try? c.decodeIfPresent(String.self, forKey: .bitrate)
+        container = (try c.decodeIfPresent(String.self, forKey: .container)) ?? ""
+        encoding = (try c.decodeIfPresent(String.self, forKey: .encoding)) ?? ""
+        qualityLabel = (try c.decodeIfPresent(String.self, forKey: .qualityLabel)) ?? ""
+        resolution = (try c.decodeIfPresent(String.self, forKey: .resolution)) ?? ""
+        size = (try c.decodeIfPresent(String.self, forKey: .size)) ?? ""
+    }
+}
+
+// MARK: - VideoDetail (full /api/v1/videos/:id response)
+
+struct VideoDetail: Decodable, Identifiable {
+    let videoId: String
+    let title: String
+    let author: String
+    let authorId: String
+    let authorUrl: String
+    let authorVerified: Bool
+    let videoThumbnails: [Thumbnail]
+    let authorThumbnails: [Thumbnail]
+    let storyboards: [Storyboard]
+    let description: String
+    let descriptionHtml: String
+    let published: Int64
+    let publishedText: String
+    let keywords: [String]
+    let viewCount: Int64
+    let likeCount: Int
+    let dislikeCount: Int
+    let paid: Bool
+    let premium: Bool
+    let isFamilyFriendly: Bool
+    let allowedRegions: [String]
+    let genre: String
+    let genreUrl: String
+    let subCountText: String
+    let lengthSeconds: Int
+    let allowRatings: Bool
+    let rating: Double
+    let isListed: Bool
+    let liveNow: Bool
+    let isPostLiveDvr: Bool
+    let isUpcoming: Bool
+    let dashUrl: String
+    let premiereTimestamp: Int64?
+    let hlsUrl: String?
+    let adaptiveFormats: [AdaptiveFormat]
+    let formatStreams: [FormatStream]
+    let captions: [Caption]
+    let musicTracks: [MusicTrack]
+    let recommendedVideos: [VideoObject]
+
+    var id: String { videoId }
+
+    enum CodingKeys: String, CodingKey {
+        case videoId, title, author, authorId, authorUrl, authorVerified, videoThumbnails,
+             authorThumbnails, storyboards, description, descriptionHtml, published, publishedText,
+             keywords, viewCount, likeCount, dislikeCount, paid, premium, isFamilyFriendly,
+             allowedRegions, genre, genreUrl, subCountText, lengthSeconds, allowRatings, rating,
+             isListed, liveNow, isPostLiveDvr, isUpcoming, dashUrl, premiereTimestamp, hlsUrl,
+             adaptiveFormats, formatStreams, captions, musicTracks, recommendedVideos
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        videoId        = (try c.decodeIfPresent(String.self, forKey: .videoId)) ?? ""
+        title          = (try c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+        author         = (try c.decodeIfPresent(String.self, forKey: .author)) ?? ""
+        authorId       = (try c.decodeIfPresent(String.self, forKey: .authorId)) ?? ""
+        authorUrl      = (try c.decodeIfPresent(String.self, forKey: .authorUrl)) ?? ""
+        authorVerified = (try c.decodeIfPresent(Bool.self, forKey: .authorVerified)) ?? false
+        videoThumbnails = (try c.decodeIfPresent([Thumbnail].self, forKey: .videoThumbnails)) ?? []
+        authorThumbnails = (try c.decodeIfPresent([Thumbnail].self, forKey: .authorThumbnails)) ?? []
+        storyboards    = (try c.decodeIfPresent([Storyboard].self, forKey: .storyboards)) ?? []
+        description    = (try c.decodeIfPresent(String.self, forKey: .description)) ?? ""
+        descriptionHtml = (try c.decodeIfPresent(String.self, forKey: .descriptionHtml)) ?? ""
+        published      = (try c.decodeIfPresent(Int64.self, forKey: .published)) ?? 0
+        publishedText  = (try c.decodeIfPresent(String.self, forKey: .publishedText)) ?? ""
+        keywords       = (try c.decodeIfPresent([String].self, forKey: .keywords)) ?? []
+        viewCount      = (try c.decodeIfPresent(Int64.self, forKey: .viewCount)) ?? 0
+        likeCount      = (try c.decodeIfPresent(Int.self, forKey: .likeCount)) ?? 0
+        dislikeCount   = (try c.decodeIfPresent(Int.self, forKey: .dislikeCount)) ?? 0
+        paid           = (try c.decodeIfPresent(Bool.self, forKey: .paid)) ?? false
+        premium        = (try c.decodeIfPresent(Bool.self, forKey: .premium)) ?? false
+        isFamilyFriendly = (try c.decodeIfPresent(Bool.self, forKey: .isFamilyFriendly)) ?? false
+        allowedRegions = (try c.decodeIfPresent([String].self, forKey: .allowedRegions)) ?? []
+        genre          = (try c.decodeIfPresent(String.self, forKey: .genre)) ?? ""
+        genreUrl       = (try c.decodeIfPresent(String.self, forKey: .genreUrl)) ?? ""
+        subCountText   = (try c.decodeIfPresent(String.self, forKey: .subCountText)) ?? ""
+        lengthSeconds  = (try c.decodeIfPresent(Int.self, forKey: .lengthSeconds)) ?? 0
+        allowRatings   = (try c.decodeIfPresent(Bool.self, forKey: .allowRatings)) ?? false
+        rating         = (try c.decodeIfPresent(Double.self, forKey: .rating)) ?? 0.0
+        isListed       = (try c.decodeIfPresent(Bool.self, forKey: .isListed)) ?? false
+        liveNow        = (try c.decodeIfPresent(Bool.self, forKey: .liveNow)) ?? false
+        isPostLiveDvr  = (try c.decodeIfPresent(Bool.self, forKey: .isPostLiveDvr)) ?? false
+        isUpcoming     = (try c.decodeIfPresent(Bool.self, forKey: .isUpcoming)) ?? false
+        dashUrl        = (try c.decodeIfPresent(String.self, forKey: .dashUrl)) ?? ""
+        premiereTimestamp = try? c.decodeIfPresent(Int64.self, forKey: .premiereTimestamp)
+        hlsUrl         = try? c.decodeIfPresent(String.self, forKey: .hlsUrl)
+        adaptiveFormats = (try c.decodeIfPresent([AdaptiveFormat].self, forKey: .adaptiveFormats)) ?? []
+        formatStreams  = (try c.decodeIfPresent([FormatStream].self, forKey: .formatStreams)) ?? []
+        captions       = (try c.decodeIfPresent([Caption].self, forKey: .captions)) ?? []
+        musicTracks    = (try c.decodeIfPresent([MusicTrack].self, forKey: .musicTracks)) ?? []
+        recommendedVideos = (try c.decodeIfPresent([VideoObject].self, forKey: .recommendedVideos)) ?? []
+    }
+}
+
+// MARK: - Shared video formatting
+
+protocol VideoFormatting {
+    var lengthSeconds: Int { get }
+    var viewCount: Int64 { get }
+    var viewCountText: String { get }
+}
+
+extension VideoFormatting {
+    // Default for types (VideoDetail) that have no viewCountText field.
+    var viewCountText: String { "" }
+
+    func formattedDuration() -> String {
+        guard lengthSeconds > 0 else { return "" }
+        let h = lengthSeconds / 3600, m = (lengthSeconds % 3600) / 60, s = lengthSeconds % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+
+    func formattedViewCount() -> String {
+        if !viewCountText.isEmpty { return viewCountText }
+        if viewCount == 0 { return "" }
+        if viewCount < 1_000 { return "\(viewCount) views" }
+        if viewCount < 1_000_000 { return String(format: "%.1fK views", Double(viewCount) / 1_000) }
+        return String(format: "%.1fM views", Double(viewCount) / 1_000_000)
+    }
+}
+
+extension VideoObject: VideoFormatting {}
+extension VideoDetail: VideoFormatting {}
+
+// MARK: - VideoObject helpers
+
+extension VideoObject {
+    // YouTube CDN thumbnails — bypass Invidious proxy entirely for fast, reliable loading.
+    var cardThumbnailURL:   URL { URL(string: "https://i.ytimg.com/vi/\(videoId)/mqdefault.jpg")! }
+    var hqThumbnailURL:     URL { URL(string: "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg")! }
+    var maxresThumbnailURL: URL { URL(string: "https://i.ytimg.com/vi/\(videoId)/maxresdefault.jpg")! }
+    var bestThumbnailURL:   URL? { hqThumbnailURL }
+
+    var authorThumbnailURL: URL? {
+        authorThumbnails.max(by: { $0.width < $1.width }).flatMap { httpsURL($0.url) }
+    }
+}
+
+// MARK: - VideoDetail -> VideoObject conversion
+
+extension VideoDetail {
+    var asVideoObject: VideoObject {
+        VideoObject(
+            videoId: videoId, title: title, author: author, authorId: authorId,
+            authorUrl: authorUrl, authorVerified: authorVerified,
+            videoThumbnails: videoThumbnails, authorThumbnails: authorThumbnails,
+            description: description, descriptionHtml: descriptionHtml,
+            viewCount: viewCount, viewCountText: "",
+            lengthSeconds: lengthSeconds, published: published,
+            publishedText: publishedText,
+            liveNow: liveNow, premium: premium, paid: paid,
+            isUpcoming: isUpcoming, premiereTimestamp: premiereTimestamp,
+            hasCaptions: !captions.isEmpty, isNew: false
+        )
+    }
+}
+
+// MARK: - VideoDetail helpers
+
+extension VideoDetail {
+    var cardThumbnailURL:   URL { URL(string: "https://i.ytimg.com/vi/\(videoId)/mqdefault.jpg")! }
+    var hqThumbnailURL:     URL { URL(string: "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg")! }
+    var bestThumbnailURL:   URL? { hqThumbnailURL }
+
+    var authorThumbnailURL: URL? {
+        authorThumbnails.max(by: { $0.width < $1.width }).flatMap { httpsURL($0.url) }
+    }
+}
