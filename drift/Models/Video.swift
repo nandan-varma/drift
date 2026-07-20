@@ -310,9 +310,7 @@ extension VideoFormatting {
     func formattedViewCount() -> String {
         if !viewCountText.isEmpty { return viewCountText }
         if viewCount == 0 { return "" }
-        if viewCount < 1_000 { return "\(viewCount) views" }
-        if viewCount < 1_000_000 { return String(format: "%.1fK views", Double(viewCount) / 1_000) }
-        return String(format: "%.1fM views", Double(viewCount) / 1_000_000)
+        return "\(formatCount(Int(viewCount))) views"
     }
 }
 
@@ -382,6 +380,67 @@ extension AdaptiveFormat {
     }
 }
 
+// MARK: - yt-dlp format initializers
+
+extension FormatStream {
+    init(from entry: [String: Any]) {
+        let ext = entry["ext"] as? String ?? ""
+        let vcodec = entry["vcodec"] as? String ?? ""
+        let acodec = entry["acodec"] as? String ?? ""
+        let w = entry["width"] as? Int ?? 0
+        let h = entry["height"] as? Int ?? 0
+
+        url = entry["url"] as? String ?? ""
+        itag = entry["format_id"] as? String ?? ""
+        type = "video/\(ext); codecs=\"\(vcodec), \(acodec)\""
+        quality = entry["format_note"] as? String ?? "\(h)p"
+        if let tbr = entry["tbr"] as? Double { bitrate = String(Int(tbr)) }
+        else if let tbr = entry["tbr"] as? Int { bitrate = String(tbr) }
+        else { bitrate = nil }
+        container = ext
+        encoding = vcodec
+        qualityLabel = entry["format_note"] as? String ?? "\(h)p"
+        resolution = w > 0 && h > 0 ? "\(w)x\(h)" : (entry["resolution"] as? String ?? "")
+        size = w > 0 && h > 0 ? "\(w)x\(h)" : ""
+    }
+}
+
+extension AdaptiveFormat {
+    init(from entry: [String: Any]) {
+        let ext = entry["ext"] as? String ?? ""
+        let vcodec = entry["vcodec"] as? String ?? "none"
+        let acodec = entry["acodec"] as? String ?? "none"
+        let isVideo = vcodec != "none"
+        let codec = isVideo ? vcodec : acodec
+        let w = entry["width"] as? Int ?? 0
+        let h = entry["height"] as? Int ?? 0
+
+        url = entry["url"] as? String ?? ""
+        itag = entry["format_id"] as? String ?? ""
+        type = isVideo ? "video/\(ext); codecs=\"\(codec)\"" : "audio/\(ext); codecs=\"\(codec)\""
+        if let fs = entry["filesize"] as? Int { clen = String(fs) }
+        else if let fs = entry["filesize"] as? Double { clen = String(Int(fs)) }
+        else { clen = nil }
+        container = ext
+        encoding = codec
+        qualityLabel = entry["format_note"] as? String ?? (isVideo ? "\(h)p" : "")
+        resolution = w > 0 && h > 0 ? "\(w)x\(h)" : (entry["resolution"] as? String ?? "")
+        fps = entry["fps"] as? Int
+        if let asr = entry["asr"] as? Int { audioSampleRate = String(asr) }
+        else { audioSampleRate = nil }
+        audioChannels = entry["audio_channels"] as? Int
+        let qnote = entry["format_note"] as? String ?? ""
+        audioQuality = isVideo ? nil : (qnote.isEmpty ? nil : "AUDIO_QUALITY_\(qnote.uppercased())")
+        if let tbr = entry["tbr"] as? Double { bitrate = String(Int(tbr)) }
+        else if let tbr = entry["tbr"] as? Int { bitrate = String(tbr) }
+        else { bitrate = nil }
+        index = nil
+        initial = nil
+        lmt = nil
+        projectionType = nil
+    }
+}
+
 // MARK: - VideoDetail helpers
 
 extension VideoDetail {
@@ -392,4 +451,119 @@ extension VideoDetail {
     var authorThumbnailURL: URL? {
         authorThumbnails.max(by: { $0.width < $1.width }).flatMap { httpsURL($0.url) }
     }
+}
+
+// MARK: - yt-dlp JSON fallback initializer
+
+extension VideoDetail {
+    init(from json: [String: Any], videoId: String) {
+        let fmtCount: (Any?) -> Int = { ($0 as? Int) ?? Int(($0 as? String) ?? "") ?? 0 }
+
+        self.videoId = videoId
+        title = json["title"] as? String ?? ""
+        author = (json["channel"] as? String) ?? (json["uploader"] as? String) ?? ""
+        authorId = (json["channel_id"] as? String) ?? (json["uploader_id"] as? String) ?? ""
+        authorUrl = (json["channel_url"] as? String) ?? ""
+        authorVerified = json["channel_is_verified"] as? Bool ?? false
+        videoThumbnails = (json["thumbnails"] as? [[String: Any]])?.compactMap { dict in
+            guard let url = dict["url"] as? String else { return nil }
+            let w = dict["width"] as? Int ?? 0
+            let h = dict["height"] as? Int ?? 0
+            return Thumbnail(quality: dict["id"] as? String ?? "", url: url, width: w, height: h)
+        } ?? [Thumbnail(quality: "maxres", url: json["thumbnail"] as? String ?? "", width: 1280, height: 720)]
+        authorThumbnails = []
+
+        storyboards = []
+        description = json["description"] as? String ?? ""
+        descriptionHtml = description
+
+        let uploadDate = json["upload_date"] as? String ?? ""
+        if let ts = json["timestamp"] as? Int {
+            published = Int64(ts)
+        } else if uploadDate.count == 8 {
+            let df = DateFormatter(); df.dateFormat = "yyyyMMdd"
+            published = Int64(df.date(from: uploadDate)?.timeIntervalSince1970 ?? 0)
+        } else {
+            published = 0
+        }
+        publishedText = {
+            if uploadDate.count == 8 {
+                let y = uploadDate.prefix(4); let m = uploadDate.dropFirst(4).prefix(2); let d = uploadDate.suffix(2)
+                return "\(y)-\(m)-\(d)"
+            }
+            return ""
+        }()
+
+        keywords = json["tags"] as? [String] ?? []
+        viewCount = Int64(json["view_count"] as? Int ?? 0)
+        likeCount = json["like_count"] as? Int ?? 0
+        dislikeCount = 0
+        paid = false
+        premium = false
+        isFamilyFriendly = false
+        allowedRegions = []
+        genre = (json["categories"] as? [String])?.first ?? ""
+        genreUrl = ""
+        let followerCount = json["channel_follower_count"] as? Int ?? 0
+        subCountText = followerCount > 0 ? formatSubCount(followerCount) : ""
+        lengthSeconds = json["duration"] as? Int ?? 0
+        allowRatings = true
+        rating = 0.0
+        isListed = json["availability"] as? String == "public"
+        liveNow = json["is_live"] as? Bool ?? false
+        isPostLiveDvr = json["was_live"] as? Bool ?? false
+        isUpcoming = json["availability"] as? String == "upcoming"
+        dashUrl = ""
+        premiereTimestamp = nil
+        hlsUrl = json["manifest_url"] as? String
+
+        let allFormats = json["formats"] as? [[String: Any]] ?? []
+        var adaptive: [AdaptiveFormat] = []
+        var combined: [FormatStream] = []
+        for entry in allFormats {
+            let vcodec = entry["vcodec"] as? String ?? "none"
+            let acodec = entry["acodec"] as? String ?? "none"
+            let hasVideo = vcodec != "none"
+            let hasAudio = acodec != "none"
+            if hasVideo, hasAudio {
+                combined.append(FormatStream(from: entry))
+            } else if hasVideo || hasAudio {
+                adaptive.append(AdaptiveFormat(from: entry))
+            }
+        }
+        adaptiveFormats = adaptive
+        formatStreams = combined
+
+        captions = Self.parseCaptions(from: json)
+        musicTracks = []
+        recommendedVideos = []
+    }
+
+    private static func parseCaptions(from json: [String: Any]) -> [Caption] {
+        var result: [Caption] = []
+        if let subs = json["subtitles"] as? [String: Any] {
+            for (lang, entries) in subs {
+                guard let entries = entries as? [[String: Any]], let first = entries.first else { continue }
+                let name = first["name"] as? String
+                let vttUrl = entries.first(where: { ($0["ext"] as? String) == "vtt" })?["url"] as? String
+                let label = name ?? Locale.current.localizedString(forLanguageCode: lang) ?? lang
+                result.append(Caption(label: label, languageCode: lang, url: vttUrl))
+            }
+        }
+        if let auto = json["automatic_captions"] as? [String: Any] {
+            for (lang, entries) in auto {
+                guard !result.contains(where: { $0.languageCode == lang }) else { continue }
+                guard let entries = entries as? [[String: Any]], let first = entries.first else { continue }
+                let name = first["name"] as? String
+                let vttUrl = entries.first(where: { ($0["ext"] as? String) == "vtt" })?["url"] as? String
+                let label = name ?? Locale.current.localizedString(forLanguageCode: lang) ?? lang
+                result.append(Caption(label: label, languageCode: lang, url: vttUrl))
+            }
+        }
+        return result
+    }
+}
+
+private func formatSubCount(_ count: Int) -> String {
+    count > 0 ? "\(formatCount(count)) subscribers" : ""
 }

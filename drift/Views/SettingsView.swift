@@ -289,11 +289,17 @@ private struct APISettingsTab: View {
     @Bindable private var settings = AppSettings.shared
     @Environment(\.apiClient) private var api
     @State private var testState: TestState = .idle
+    @State private var findState: FindState = .idle
+    @State private var findResults: [(instance: String, latencyMs: Int)] = []
 
     private enum TestState: Equatable {
         case idle, testing
         case ok(String, Int)
         case fail(String)
+    }
+
+    private enum FindState: Equatable {
+        case idle, finding
     }
 
     var body: some View {
@@ -337,6 +343,37 @@ private struct APISettingsTab: View {
                     .help("How long to wait before trying the next instance")
             }
 
+            Section("Auto-Select") {
+                HStack(spacing: 10) {
+                    Button("Find Fastest Instance") {
+                        findState = .finding
+                        findResults = []
+                        Task { await runFindFastest() }
+                    }
+                    .disabled(findState == .finding)
+                    if findState == .finding {
+                        ProgressView().scaleEffect(0.7)
+                    }
+                }
+                if !findResults.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(findResults.enumerated()), id: \.offset) { _, result in
+                            HStack(spacing: 6) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(.green).font(.caption)
+                                Text(result.instance)
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Text("\(result.latencyMs) ms")
+                                    .font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
+                    .padding(.top, 4)
+                }
+                Text("Tests all built-in instances and sets the fastest as your primary instance.")
+                    .font(.caption2).foregroundStyle(.tertiary)
+            }
+
             Section("Built-in Instances") {
                 ForEach(api.defaultInstances, id: \.self) { inst in
                     Text(inst).font(.caption).foregroundStyle(.secondary)
@@ -356,6 +393,16 @@ private struct APISettingsTab: View {
         case .success(let (inst, ms)): testState = .ok(inst, ms)
         case .failure(let e): testState = .fail(e.localizedDescription)
         }
+    }
+
+    private func runFindFastest() async {
+        let results = await api.findFastestInstance(among: api.defaultInstances)
+        findResults = results
+        if let fastest = results.first {
+            settings.primaryInstance = fastest.instance
+            settings.useOnlyPrimary = false
+        }
+        findState = .idle
     }
 }
 

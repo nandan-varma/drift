@@ -1,6 +1,9 @@
 import SwiftUI
 import AVKit
 import MediaPlayer
+import OSLog
+
+private let log = Logger(subsystem: "com.nandanvarma.drift", category: "VideoView")
 
 // MARK: - VideoView
 
@@ -49,11 +52,9 @@ struct VideoView: View {
 
     // Chapters
     @State private var chapters: [Chapter] = []
-    @State private var currentChapter: Chapter?
 
     // Captions
     @State private var captionCues: [VTTCue] = []
-    @State private var captionTimeObserver: Any?
 
     // Storyboard thumbnail preview
     @State private var hoverTime: Double?
@@ -209,20 +210,22 @@ struct VideoView: View {
                             }
                         }
 
-                        // Caption overlay
-                        if !captionCues.isEmpty, let p = player {
+                        // Caption overlay — TimelineView drives per-frame time reads
+                        if !captionCues.isEmpty {
                             OverlayRegion(alignment: .bottom) {
-                                CaptionOverlayView(
-                                    cues: captionCues,
-                                    currentTime: p.currentTime().seconds
-                                )
+                                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                                    CaptionOverlayView(
+                                        cues: captionCues,
+                                        currentTime: player.currentTime().seconds
+                                    )
+                                }
                             }
                         }
 
                         // Stats overlay
-                        if showStats, let p = player {
+                        if showStats {
                             OverlayRegion(alignment: .topTrailing) {
-                                StatsOverlayView(player: p)
+                                StatsOverlayView(player: player)
                                     .padding(8)
                             }
                         }
@@ -232,7 +235,7 @@ struct VideoView: View {
                 .coordinateSpace(name: PlayerCoordinateSpace.playerFrame.rawValue)
             } else if isLoadingStream {
                 ZStack {
-                    AsyncImage(url: URL(string: "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg")!) { phase in
+                    AsyncImage(url: URL(string: "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg")) { phase in
                         if case .success(let img) = phase {
                             img.resizable().scaledToFill().clipped().blur(radius: 16)
                         }
@@ -470,7 +473,6 @@ struct VideoView: View {
                     Task { await reloadCaptions() }
                 } else {
                     captionCues = []
-                    if let obs = captionTimeObserver { player?.removeTimeObserver(obs); captionTimeObserver = nil }
                 }
             } label: {
                 Label("Captions", systemImage: AppSettings.shared.captionsEnabled ? "captions.bubble.fill" : "captions.bubble")
@@ -501,7 +503,7 @@ struct VideoView: View {
                 Button("60 minutes") { startSleepTimer(after: 60 * 60) }
                 if let dur = video?.lengthSeconds {
                     Button("End of video") {
-                        let rest = Int(dur - (player?.currentTime().seconds ?? 0))
+                        let rest = Int(Double(dur) - (player?.currentTime().seconds ?? 0))
                         if rest > 0 { startSleepTimer(after: rest) }
                     }
                 }
@@ -598,11 +600,13 @@ struct VideoView: View {
     // MARK: - Data loading
 
     private func loadAll() async {
+        log.debug("loadAll videoId=\(videoId)")
         isLoadingMeta = true
         isLoadingComments = true
-        WatchStore.shared.trackIfNeeded(videoId: videoId)
+        watchStore.trackIfNeeded(videoId: videoId)
 
         if MiniPlayerState.shared.videoId == videoId, let p = MiniPlayerState.shared.reclaim() {
+            log.debug("reclaimed mini-player player")
             player = p
             controller.player = p
             controller.videoId = videoId
@@ -618,10 +622,15 @@ struct VideoView: View {
         }
 
         isLoadingStream = true
-        await loadMeta()
+
+        // Run metadata loading and stream loading concurrently
+        async let meta: () = loadMeta()
 
         do {
+            let start = Date()
             let url = try await streamURL()
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            log.debug("streamURL resolved in \(ms)ms url=\(url.absoluteString.prefix(80))")
             let p = makePlayer(url: url)
             player = p
             playbackRate = AppSettings.shared.defaultPlaybackSpeed
@@ -630,7 +639,6 @@ struct VideoView: View {
             wireSponsorBlock(player: p)
             applyLoop()
             wirePositionSaving(player: p)
-            wireCaptionTracking(player: p)
             setupRemoteCommands()
             updateNowPlaying()
 
@@ -638,7 +646,7 @@ struct VideoView: View {
             controller.videoId = videoId
             controller.playbackRate = playbackRate
 
-            let saved = AppSettings.shared.resumePlayback ? (WatchStore.shared.progress(for: videoId) ?? 0) : 0
+            let saved = AppSettings.shared.resumePlayback ? (watchStore.progress(for: videoId) ?? 0) : 0
             let dur = Double(video?.lengthSeconds ?? 0)
             if saved > 15, dur == 0 || saved < dur - 30 {
                 await p.seek(to: CMTime(seconds: saved, preferredTimescale: 600))
@@ -655,6 +663,8 @@ struct VideoView: View {
             streamError = error.localizedDescription
         }
         isLoadingStream = false
+
+        await meta
     }
 
     private func makePlayer(url: URL) -> AVPlayer {
@@ -687,58 +697,58 @@ struct VideoView: View {
     }
 
     private func loadMeta() async {
+        log.debug("loadMeta start videoId=\(videoId)")
         async let videoTask    = api.video(id: videoId)
         async let commentsTask = api.comments(videoId: videoId, sortBy: commentSort, source: .youtube)
         async let sponsorTask  = fetchSponsorSegments()
         async let chaptersTask = YtDlpBridge.chapters(for: videoId)
         do {
             let v = try await videoTask
-            video = v; videoLoadError = nil; WatchStore.shared.record(video: v.asVideoObject)
+            log.debug("video loaded title=\"\(v.title)\" descLen=\(v.description.count)")
+            video = v; videoLoadError = nil
+            watchStore.record(video: v.asVideoObject)
             Task { channel = try? await api.channel(id: v.authorId) }
-        } catch { videoLoadError = error.localizedDescription }
-        if let c = try? await commentsTask { comments = c.comments; continuation = c.continuation }
-        sponsorSegments = await sponsorTask
-        chapters = (try? await chaptersTask) ?? []
-
-        // Captions
-        if AppSettings.shared.captionsEnabled, let caps = video?.captions, !caps.isEmpty {
-            let preferredLang = AppSettings.shared.captionLanguage
-            let target = caps.first(where: { $0.languageCode == preferredLang }) ?? caps.first
-            if let t = target {
-                if let vtt = try? await api.captionWebVTT(id: videoId, label: t.label) {
+            if AppSettings.shared.captionsEnabled, !v.captions.isEmpty {
+                let preferredLang = AppSettings.shared.captionLanguage
+                let target = v.captions.first(where: { $0.languageCode == preferredLang }) ?? v.captions.first
+                if let t = target, let vtt = await fetchCaptionVTT(caption: t) {
                     captionCues = VTTParser.parse(vtt)
+                    log.debug("captions loaded count=\(captionCues.count)")
                 }
             }
+        } catch {
+            log.error("video API failed: \(error.localizedDescription)")
+            videoLoadError = error.localizedDescription
         }
-
+        if let c = try? await commentsTask {
+            comments = c.comments; continuation = c.continuation
+            log.debug("comments OK count=\(c.comments.count)")
+        } else {
+            log.warning("comments failed or nil")
+        }
+        sponsorSegments = await sponsorTask
+        chapters = (try? await chaptersTask) ?? []
+        log.debug("chapters=\(chapters.count) sponsor=\(sponsorSegments.count)")
         isLoadingMeta = false
         isLoadingComments = false
+        log.debug("loadMeta done")
+    }
+
+    private var currentChapter: Chapter? {
+        guard let pos = player?.currentTime().seconds else { return nil }
+        return chapters.last(where: { $0.startTime <= pos && $0.endTime > pos })
     }
 
     private func wirePositionSaving(player: AVPlayer) {
         let vid = videoId
-        let chaps = chapters
         positionObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 5, preferredTimescale: 1), queue: .main
-        ) { [weak self, weak player] _ in
-            guard let self, let p = player else { return }
+        ) { [weak player] _ in
+            guard let p = player else { return }
             let pos = p.currentTime().seconds
             if pos > 5 {
                 WatchStore.shared.updateProgress(videoId: vid, seconds: pos)
             }
-            if !chaps.isEmpty {
-                currentChapter = chaps.last(where: { $0.startTime <= pos && $0.endTime > pos })
-            }
-            updateNowPlaying()
-        }
-    }
-
-    private func wireCaptionTracking(player: AVPlayer) {
-        guard !captionCues.isEmpty else { return }
-        captionTimeObserver = player.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
-        ) { [weak self] _ in
-            self?.updateNowPlaying()
         }
     }
 
@@ -754,11 +764,11 @@ struct VideoView: View {
     private func fetchSponsorSegments() async -> [SponsorSegment] {
         let s = AppSettings.shared
         guard s.sponsorBlockEnabled, !s.sponsorBlockCategories.isEmpty else { return [] }
-        let cats = s.sponsorBlockCategories.map { "\"\($0)\"" }.joined(separator: ",")
-        let catJSON = "[\(cats)]"
-        let encoded = catJSON.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? catJSON
-        let urlStr = "https://sponsor.ajay.app/api/skipSegments?videoID=\(videoId)&categories=\(encoded)"
-        guard let url = URL(string: urlStr) else { return [] }
+        let catJSON = "[\(s.sponsorBlockCategories.map { "\"\($0)\"" }.joined(separator: ","))]"
+        var comps = URLComponents(string: "https://sponsor.ajay.app/api/skipSegments")!
+        comps.queryItems = [URLQueryItem(name: "videoID", value: videoId),
+                            URLQueryItem(name: "categories", value: catJSON)]
+        guard let url = comps.url else { return [] }
         guard let (data, resp) = try? await URLSession.shared.data(from: url),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return [] }
         return (try? JSONDecoder().decode([SponsorSegment].self, from: data)) ?? []
@@ -795,20 +805,28 @@ struct VideoView: View {
     private func cleanup() {
         let pos = player?.currentTime().seconds ?? 0
         if let v = video {
-            WatchStore.shared.record(video: v.asVideoObject)
-            if pos > 5 { WatchStore.shared.updateProgress(videoId: videoId, seconds: pos) }
+            watchStore.record(video: v.asVideoObject)
+            if pos > 5 { watchStore.updateProgress(videoId: videoId, seconds: pos) }
         }
         AppSettings.shared.preferredQuality = selectedQuality
         controller.player = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
 
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.removeTarget(nil)
+        center.pauseCommand.removeTarget(nil)
+        center.togglePlayPauseCommand.removeTarget(nil)
+        center.skipBackwardCommand.removeTarget(nil)
+        center.skipForwardCommand.removeTarget(nil)
+        center.changePlaybackPositionCommand.removeTarget(nil)
+        center.changePlaybackRateCommand.removeTarget(nil)
+
         if let p = player, p.timeControlStatus != .paused, let v = video {
             var tObs: [Any] = []
             var ncObs: [Any] = []
-            if let o = positionObserver   { tObs.append(o); positionObserver = nil }
-            if let o = sponsorObserver    { tObs.append(o); sponsorObserver = nil }
-            if let o = loopObserver       { ncObs.append(o); loopObserver = nil }
-            if let o = captionTimeObserver { tObs.append(o); captionTimeObserver = nil }
+            if let o = positionObserver { tObs.append(o); positionObserver = nil }
+            if let o = sponsorObserver  { tObs.append(o); sponsorObserver = nil }
+            if let o = loopObserver     { ncObs.append(o); loopObserver = nil }
             MiniPlayerState.shared.activate(
                 player: p, title: v.title, videoId: videoId,
                 thumbnailURL: v.bestThumbnailURL, timeObservers: tObs, ncObservers: ncObs
@@ -823,16 +841,15 @@ struct VideoView: View {
     }
 
     private func removeObservers() {
-        if let obs = sponsorObserver    { player?.removeTimeObserver(obs); sponsorObserver = nil }
-        if let obs = positionObserver   { player?.removeTimeObserver(obs); positionObserver = nil }
-        if let obs = loopObserver       { NotificationCenter.default.removeObserver(obs); loopObserver = nil }
-        if let obs = captionTimeObserver { player?.removeTimeObserver(obs); captionTimeObserver = nil }
+        if let obs = sponsorObserver  { player?.removeTimeObserver(obs); sponsorObserver = nil }
+        if let obs = positionObserver { player?.removeTimeObserver(obs); positionObserver = nil }
+        if let obs = loopObserver     { NotificationCenter.default.removeObserver(obs); loopObserver = nil }
     }
 
     // MARK: - Quality switching
 
     private func switchQuality(to qualityId: String) async {
-        guard qualityId != selectedQuality, let p = player else { return }
+        guard let p = player else { return }
         let savedTime = p.currentTime().seconds
         let wasPlaying = p.timeControlStatus != .paused
         selectedQuality = qualityId
@@ -855,7 +872,6 @@ struct VideoView: View {
             wireSponsorBlock(player: newPlayer)
             applyLoop()
             wirePositionSaving(player: newPlayer)
-            wireCaptionTracking(player: newPlayer)
             updateNowPlaying()
 
             streamError = nil
@@ -874,7 +890,7 @@ struct VideoView: View {
         info[MPMediaItemPropertyTitle] = v.title
         info[MPMediaItemPropertyArtist] = v.author
         info[MPMediaItemPropertyAlbumTitle] = "YouTube"
-        info[MPMediaItemPropertyMediaType] = MPMediaType.video.rawValue
+        info[MPMediaItemPropertyMediaType] = MPMediaType.anyVideo.rawValue
         info[MPNowPlayingInfoPropertyIsLiveStream] = v.liveNow
         info[MPMediaItemPropertyPlaybackDuration] = v.lengthSeconds
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = p.currentTime().seconds
@@ -900,61 +916,49 @@ struct VideoView: View {
     private func setupRemoteCommands() {
         let center = MPRemoteCommandCenter.shared()
 
-        center.playCommand.addTarget { [weak self] _ in
-            self?.player?.play()
-            self?.player?.rate = self?.playbackRate ?? 1.0
-            self?.updateNowPlaying()
+        center.playCommand.addTarget { [weak controller] _ in
+            guard let ctrl = controller else { return .commandFailed }
+            ctrl.player?.play()
+            ctrl.player?.rate = ctrl.playbackRate
             return .success
         }
-        center.pauseCommand.addTarget { [weak self] _ in
-            self?.player?.pause()
-            self?.updateNowPlaying()
+        center.pauseCommand.addTarget { [weak controller] _ in
+            controller?.player?.pause()
             return .success
         }
-        center.togglePlayPauseCommand.addTarget { [weak self] _ in
-            guard let p = self?.player else { return .commandFailed }
-            if p.timeControlStatus == .paused {
-                p.rate = self?.playbackRate ?? 1.0
+        center.togglePlayPauseCommand.addTarget { [weak controller] _ in
+            guard let ctrl = controller else { return .commandFailed }
+            if ctrl.player?.timeControlStatus == .paused {
+                ctrl.player?.rate = ctrl.playbackRate
             } else {
-                p.pause()
+                ctrl.player?.pause()
             }
-            self?.updateNowPlaying()
             return .success
         }
 
-        center.skipBackwardCommand.addTarget { [weak self] _ in
-            self?.seek(by: -10)
-            self?.updateNowPlaying()
+        center.skipBackwardCommand.addTarget { [weak controller] _ in
+            controller?.seek(by: -10)
             return .success
         }
-        center.skipForwardCommand.addTarget { [weak self] _ in
-            self?.seek(by: 10)
-            self?.updateNowPlaying()
+        center.skipForwardCommand.addTarget { [weak controller] _ in
+            controller?.seek(by: 10)
             return .success
         }
         center.skipBackwardCommand.preferredIntervals = [10]
         center.skipForwardCommand.preferredIntervals = [10]
 
-        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+        center.changePlaybackPositionCommand.addTarget { [weak controller] event in
             guard let e = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-            self?.player?.seek(to: CMTime(seconds: e.positionTime, preferredTimescale: 600))
-            self?.updateNowPlaying()
+            controller?.player?.seek(to: CMTime(seconds: e.positionTime, preferredTimescale: 600))
             return .success
         }
 
-        center.changePlaybackRateCommand.addTarget { [weak self] event in
+        center.changePlaybackRateCommand.addTarget { [weak controller] event in
             guard let e = event as? MPChangePlaybackRateCommandEvent else { return .commandFailed }
-            self?.player?.rate = e.playbackRate
-            self?.playbackRate = e.playbackRate
-            self?.updateNowPlaying()
+            controller?.player?.rate = e.playbackRate
+            controller?.playbackRate = e.playbackRate
             return .success
         }
-    }
-
-    private func seek(by seconds: Double) {
-        guard let p = player else { return }
-        let t = max(0, p.currentTime().seconds + seconds)
-        p.seek(to: CMTime(seconds: t, preferredTimescale: 600))
     }
 
     // MARK: - Captions
@@ -964,10 +968,18 @@ struct VideoView: View {
         let preferredLang = AppSettings.shared.captionLanguage
         let target = caps.first(where: { $0.languageCode == preferredLang }) ?? caps.first
         guard let t = target else { return }
-        if let vtt = try? await api.captionWebVTT(id: videoId, label: t.label) {
+        if let vtt = await fetchCaptionVTT(caption: t) {
             captionCues = VTTParser.parse(vtt)
-            if let p = player { wireCaptionTracking(player: p) }
         }
+    }
+
+    private func fetchCaptionVTT(caption: Caption) async -> String? {
+        if !caption.url.isEmpty, let url = URL(string: caption.url) {
+            if let (data, _) = try? await URLSession.shared.data(from: url) {
+                return String(data: data, encoding: .utf8)
+            }
+        }
+        return try? await api.captionWebVTT(id: videoId, label: caption.label)
     }
 
     // MARK: - Sleep timer

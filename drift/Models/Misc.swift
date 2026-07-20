@@ -121,6 +121,10 @@ struct Caption: Decodable {
         languageCode = (try c.decodeIfPresent(String.self, forKey: .languageCode)) ?? ""
         url = (try c.decodeIfPresent(String.self, forKey: .url)) ?? ""
     }
+
+    init(label: String, languageCode: String, url: String?) {
+        self.label = label; self.languageCode = languageCode; self.url = url ?? ""
+    }
 }
 
 // MARK: - Resolve URL

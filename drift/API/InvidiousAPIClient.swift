@@ -1,4 +1,7 @@
 import Foundation
+import OSLog
+
+private let log = Logger(subsystem: "com.nandanvarma.drift", category: "APIClient")
 
 final class InvidiousAPIClient: InvidiousAPIProtocol {
     private let session: URLSession
@@ -34,63 +37,78 @@ final class InvidiousAPIClient: InvidiousAPIProtocol {
 
     // MARK: - Core fetch
 
-    private func fetch<T: Decodable>(_ type: T.Type = T.self, endpoint: APIEndpoint) async throws -> T {
-        let path = endpoint.path
-
-        // Cache hit
-        if endpoint.defaultTTL > 0,
-           let data = await cache.get(cacheKey(for: endpoint)),
-           let decoded = try? decoder.decode(T.self, from: data) {
-            return decoded
-        }
-
+    private func fetchData(endpoint: APIEndpoint) async throws -> Data {
         let allInstances = instances
         guard !allInstances.isEmpty else { throw APIError.noInstances }
-
         let timeout = AppSettings.shared.requestTimeout
         let baseURLs = allInstances.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
+        log.debug("fetchData path=\(endpoint.path) instances=\(baseURLs.count) timeout=\(timeout)")
 
-        return try await withThrowingTaskGroup(of: (Data, String).self) { group in
+        return try await withThrowingTaskGroup(of: (String, Data).self) { group in
             for base in baseURLs {
                 guard let url = buildURL(base: base, endpoint: endpoint) else { continue }
                 group.addTask {
                     var req = URLRequest(url: url, timeoutInterval: timeout)
                     req.cachePolicy = .reloadIgnoringLocalCacheData
+                    let start = Date()
                     let (data, response) = try await self.session.data(for: req)
+                    let ms = Int(Date().timeIntervalSince(start) * 1000)
                     guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                        throw APIError.badStatus((response as? HTTPURLResponse)?.statusCode ?? -1)
+                        let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+                        log.warning("instance \(base) returned HTTP \(code) for \(endpoint.path) (\(ms)ms)")
+                        throw APIError.badStatus(code)
                     }
-                    return (data, base)
+                    log.debug("instance \(base) OK for \(endpoint.path) (\(ms)ms)")
+                    return (base, data)
                 }
             }
-
             var lastError: Error = APIError.noInstances
+            var tried = 0
             while let result = await group.nextResult() {
+                tried += 1
                 switch result {
-                case .success(let (data, _)):
-                    if let decoded = try? self.decoder.decode(T.self, from: data) {
-                        group.cancelAll()
-                        if endpoint.defaultTTL > 0 {
-                            await self.cache.set(self.cacheKey(for: endpoint), data: data, ttl: endpoint.defaultTTL)
-                        }
-                        return decoded
-                    }
-                    lastError = APIError.decodingFailed
+                case .success(let (base, data)):
+                    log.debug("winner instance=\(base) for \(endpoint.path) (tried \(tried)/\(baseURLs.count))")
+                    group.cancelAll()
+                    return data
                 case .failure(let error):
                     if error is CancellationError { continue }
                     lastError = error
                 }
             }
+            log.error("all instances failed for \(endpoint.path): \(lastError.localizedDescription)")
             throw lastError
         }
+    }
+
+    private func fetch<T: Decodable>(_ type: T.Type = T.self, endpoint: APIEndpoint) async throws -> T {
+        let key = cacheKey(for: endpoint)
+        if endpoint.defaultTTL > 0,
+           let data = await cache.get(key),
+           let decoded = try? decoder.decode(T.self, from: data) {
+            log.debug("cache hit key=\(key)")
+            return decoded
+        }
+        log.debug("cache miss key=\(key)")
+        let data = try await fetchData(endpoint: endpoint)
+        guard let decoded = try? decoder.decode(T.self, from: data) else {
+            log.error("decode failed for key=\(key)")
+            throw APIError.decodingFailed
+        }
+        if endpoint.defaultTTL > 0 {
+            await cache.set(key, data: data, ttl: endpoint.defaultTTL)
+        }
+        return decoded
+    }
+
+    private func fetchRaw(endpoint: APIEndpoint) async throws -> Data {
+        try await fetchData(endpoint: endpoint)
     }
 
     private func buildURL(base: String, endpoint: APIEndpoint) -> URL? {
         guard var components = URLComponents(string: base + endpoint.path) else { return nil }
         let items = endpoint.queryItems
-        if !items.isEmpty {
-            components.queryItems = items
-        }
+        if !items.isEmpty { components.queryItems = items }
         return components.url
     }
 
@@ -100,40 +118,6 @@ final class InvidiousAPIClient: InvidiousAPIProtocol {
         if items.isEmpty { return base }
         let query = items.map { "\($0.name)=\($0.value ?? "")" }.sorted().joined(separator: "&")
         return "\(base)?\(query)"
-    }
-
-    private func fetchRaw(endpoint: APIEndpoint) async throws -> Data {
-        let allInstances = instances
-        guard !allInstances.isEmpty else { throw APIError.noInstances }
-        let timeout = AppSettings.shared.requestTimeout
-        let baseURLs = allInstances.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
-
-        return try await withThrowingTaskGroup(of: Data.self) { group in
-            for base in baseURLs {
-                guard let url = buildURL(base: base, endpoint: endpoint) else { continue }
-                group.addTask {
-                    var req = URLRequest(url: url, timeoutInterval: timeout)
-                    req.cachePolicy = .reloadIgnoringLocalCacheData
-                    let (data, response) = try await self.session.data(for: req)
-                    guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                        throw APIError.badStatus((response as? HTTPURLResponse)?.statusCode ?? -1)
-                    }
-                    return data
-                }
-            }
-            var lastError: Error = APIError.noInstances
-            while let result = await group.nextResult() {
-                switch result {
-                case .success(let data):
-                    group.cancelAll()
-                    return data
-                case .failure(let error):
-                    if error is CancellationError { continue }
-                    lastError = error
-                }
-            }
-            throw lastError
-        }
     }
 
     // MARK: - Stats
@@ -179,7 +163,23 @@ final class InvidiousAPIClient: InvidiousAPIProtocol {
     // MARK: - Video
 
     func video(id: String) async throws -> VideoDetail {
-        try await fetch(endpoint: .video(id: id))
+        let result: VideoDetail? = await withTaskGroup(of: VideoDetail?.self) { group in
+            group.addTask { try? await self.fetch(endpoint: .video(id: id)) }
+            group.addTask { try? await YtDlpBridge.videoDetail(for: id) }
+            for await r in group {
+                if let detail = r {
+                    group.cancelAll()
+                    log.debug("video detail resolved id=\(id)")
+                    return detail
+                }
+            }
+            return nil
+        }
+        guard let detail = result else {
+            log.error("video detail failed: both Invidious and yt-dlp returned nil id=\(id)")
+            throw APIError.noInstances
+        }
+        return detail
     }
 
     func annotations(id: String, source: AnnotationSource = .archive) async throws -> Data {
@@ -198,7 +198,19 @@ final class InvidiousAPIClient: InvidiousAPIProtocol {
     // MARK: - Comments
 
     func comments(videoId: String, sortBy: CommentSort = .top, source: CommentSource = .youtube) async throws -> CommentsResponse {
-        try await fetch(endpoint: .comments(videoId: videoId, sortBy: sortBy.rawValue, continuation: nil, source: source.rawValue))
+        let result: CommentsResponse? = await withTaskGroup(of: CommentsResponse?.self) { group in
+            group.addTask { try? await self.fetch(endpoint: .comments(videoId: videoId, sortBy: sortBy.rawValue, continuation: nil, source: source.rawValue)) }
+            group.addTask { try? await YtDlpBridge.comments(for: videoId) }
+            for await r in group {
+                if let resp = r { group.cancelAll(); return resp }
+            }
+            return nil
+        }
+        guard let resp = result else {
+            log.error("comments failed: all sources returned nil id=\(videoId)")
+            throw APIError.noInstances
+        }
+        return resp
     }
 
     func moreComments(videoId: String, continuation: String) async throws -> CommentsResponse {
@@ -282,11 +294,43 @@ final class InvidiousAPIClient: InvidiousAPIProtocol {
         do {
             let (_, response) = try await session.data(for: req)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                return .failure(APIError.badStatus((response as? HTTPURLResponse)?.statusCode ?? -1))
+                let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+                log.warning("testInstance \(instance) returned HTTP \(code)")
+                return .failure(APIError.badStatus(code))
             }
-            return .success((instance, Int(Date().timeIntervalSince(start) * 1000)))
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            log.debug("testInstance \(instance) OK (\(ms)ms)")
+            return .success((instance, ms))
         } catch {
+            log.warning("testInstance \(instance) error: \(error.localizedDescription)")
             return .failure(error)
+        }
+    }
+
+    func findFastestInstance(among candidates: [String] = []) async -> [(instance: String, latencyMs: Int)] {
+        let targets = candidates.isEmpty ? defaultInstances : candidates
+        return await withTaskGroup(of: (String, Int?)?.self) { group in
+            for inst in targets {
+                group.addTask {
+                    let base = inst.hasSuffix("/") ? String(inst.dropLast()) : inst
+                    guard let url = URL(string: base + "/api/v1/stats") else { return nil }
+                    var req = URLRequest(url: url, timeoutInterval: 5)
+                    req.cachePolicy = .reloadIgnoringLocalCacheData
+                    let start = Date()
+                    do {
+                        let (_, response) = try await self.session.data(for: req)
+                        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+                        return (inst, Int(Date().timeIntervalSince(start) * 1000))
+                    } catch {
+                        return nil
+                    }
+                }
+            }
+            var results: [(String, Int)] = []
+            for await result in group {
+                if let (inst, ms) = result, let ms { results.append((inst, ms)) }
+            }
+            return results.sorted { $0.1 < $1.1 }
         }
     }
 

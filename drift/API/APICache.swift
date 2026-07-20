@@ -4,7 +4,6 @@ actor APICache {
     private struct Entry: Codable {
         let data: Data
         let expiry: Date
-        let createdAt: Date
     }
 
     private var memory: [String: Entry] = [:]
@@ -35,17 +34,13 @@ actor APICache {
     }
 
     func get(_ key: String) -> Data? {
-        guard let entry = memory[key], entry.expiry > Date() else {
-            memory.removeValue(forKey: key)
-            return nil
-        }
+        guard let entry = memory[key], entry.expiry > Date() else { return nil }
         return entry.data
     }
 
     func set(_ key: String, data: Data, ttl: TimeInterval) {
         evictIfNeeded()
-        let entry = Entry(data: data, expiry: Date().addingTimeInterval(ttl), createdAt: Date())
-        memory[key] = entry
+        memory[key] = Entry(data: data, expiry: Date().addingTimeInterval(ttl))
         scheduleSave()
     }
 
@@ -73,9 +68,9 @@ actor APICache {
         let now = Date()
         // Remove expired entries
         memory = memory.filter { $0.value.expiry > now }
-        // If still over limit, remove oldest entries
+        // If still over limit, evict soonest-to-expire entries
         if memory.count >= maxMemory {
-            let sorted = memory.sorted { $0.value.createdAt < $1.value.createdAt }
+            let sorted = memory.sorted { $0.value.expiry < $1.value.expiry }
             for key in sorted.prefix(memory.count - maxMemory + 10).map(\.key) {
                 memory.removeValue(forKey: key)
             }

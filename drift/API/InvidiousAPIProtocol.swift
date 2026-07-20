@@ -103,6 +103,7 @@ protocol InvidiousAPIProtocol {
 
     // Instance health
     func testInstance(_ instance: String) async -> Result<(String, Int), Error>
+    func findFastestInstance(among: [String]) async -> [(instance: String, latencyMs: Int)]
 
     // Cache
     func clearCache() async

@@ -151,6 +151,11 @@ final class MockInvidiousAPIClient: InvidiousAPIProtocol {
         return .success((instance, 42))
     }
 
+    func findFastestInstance(among candidates: [String]) async -> [(instance: String, latencyMs: Int)] {
+        try? await simulateDelay()
+        return candidates.map { ($0, Int.random(in: 10...200)) }.sorted { $0.1 < $1.1 }
+    }
+
     func clearCache() async {}
 }
 

@@ -75,6 +75,30 @@ struct Comment: Decodable, Identifiable {
     }
 
     var avatarURL: URL? { authorThumbnails.last.flatMap { httpsURL($0.url) } }
+
+    init(ytDlp json: [String: Any]) {
+        commentId = json["id"] as? String ?? ""
+        author = json["author"] as? String ?? ""
+        authorId = json["author_id"] as? String ?? ""
+        authorUrl = json["author_url"] as? String ?? ""
+        if let thumb = json["author_thumbnail"] as? String, !thumb.isEmpty {
+            authorThumbnails = [Thumbnail(url: thumb)]
+        } else {
+            authorThumbnails = []
+        }
+        authorIsChannelOwner = json["author_is_uploader"] as? Bool ?? false
+        isEdited = false
+        isPinned = json["is_pinned"] as? Bool ?? false
+        isSponsor = nil; sponsorIconUrl = nil
+        content = json["text"] as? String ?? ""
+        contentHtml = content
+        if let ts = json["timestamp"] as? Double { published = Int64(ts) }
+        else if let ts = json["timestamp"] as? Int { published = Int64(ts) }
+        else { published = 0 }
+        publishedText = json["_time_text"] as? String ?? ""
+        likeCount = json["like_count"] as? Int ?? 0
+        creatorHeart = nil; replies = nil
+    }
 }
 
 struct CommentsResponse: Decodable {

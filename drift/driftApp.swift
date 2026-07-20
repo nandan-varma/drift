@@ -23,7 +23,10 @@ struct driftApp: App {
                 .environment(watchStore)
                 .environment(\.apiClient, InvidiousAPIClient())
                 .onAppear {
-                    showYtDlpAlert = !YtDlpBridge.checkInstalled()
+                    Task.detached {
+                        let installed = YtDlpBridge.checkInstalled()
+                        await MainActor.run { showYtDlpAlert = !installed }
+                    }
                 }
                 .alert("yt-dlp Required for Playback", isPresented: $showYtDlpAlert) {
                     Button("OK") {}
@@ -79,6 +82,10 @@ struct PlaybackCommands: Commands {
                 .disabled(ctrl?.player == nil)
 
             Divider()
+
+            Button("Copy Frame") { ctrl?.captureFrame() }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(ctrl?.player == nil)
 
             Button("Copy Link") { ctrl?.copyLink() }
                 .keyboardShortcut("l", modifiers: [.command, .shift])

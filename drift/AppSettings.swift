@@ -3,83 +3,118 @@ import Foundation
 @Observable final class AppSettings {
     static let shared = AppSettings()
 
+    private enum Default {
+        static let primaryInstance = ""
+        static let useOnlyPrimary = false
+        static let requestTimeout: Double = 10
+        static let trendingRegion = "US"
+        static let trendingType = "default"
+        static let showPopularFeed = true
+        static let searchSortBy = "relevance"
+        static let searchDurationFilter = ""
+        static let searchDateFilter = ""
+        static let ytDlpCustomPath = ""
+        static let preferredQuality = "best"
+        static let defaultPlaybackSpeed: Float = 1.0
+        static let loopVideos = false
+        static let autoPlay = true
+        static let resumePlayback = true
+        static let maxHistoryCount = 200
+        static let defaultViewMode = "grid"
+        static let continueWatchingEnabled = true
+        static let continueWatchingMinPct: Double = 5.0
+        static let continueWatchingMaxPct: Double = 90.0
+        static let captionsEnabled = false
+        static let captionLanguage = "en"
+        static let sponsorBlockEnabled = true
+        static let sponsorBlockCategories = ["sponsor", "selfpromo", "interaction", "intro", "outro", "preview"]
+    }
+
     // API
-    var primaryInstance: String = "" {
+    var primaryInstance: String = Default.primaryInstance {
         didSet { UserDefaults.standard.set(primaryInstance, forKey: "primaryInstance") }
     }
-    var useOnlyPrimary: Bool = false {
+    var useOnlyPrimary: Bool = Default.useOnlyPrimary {
         didSet { UserDefaults.standard.set(useOnlyPrimary, forKey: "useOnlyPrimary") }
     }
-    var requestTimeout: Double = 10 {
+    var requestTimeout: Double = Default.requestTimeout {
         didSet { UserDefaults.standard.set(requestTimeout, forKey: "requestTimeout") }
     }
-    var trendingRegion: String = "US" {
+    var trendingRegion: String = Default.trendingRegion {
         didSet { UserDefaults.standard.set(trendingRegion, forKey: "trendingRegion") }
     }
 
     // Discovery
-    var trendingType: String = "default" {
+    var trendingType: String = Default.trendingType {
         didSet { UserDefaults.standard.set(trendingType, forKey: "trendingType") }
     }
-    var showPopularFeed: Bool = true {
+    var showPopularFeed: Bool = Default.showPopularFeed {
         didSet { UserDefaults.standard.set(showPopularFeed, forKey: "showPopularFeed") }
     }
 
     // Search defaults
-    var searchSortBy: String = "relevance" {
+    var searchSortBy: String = Default.searchSortBy {
         didSet { UserDefaults.standard.set(searchSortBy, forKey: "searchSortBy") }
     }
-    var searchDurationFilter: String = "" {
+    var searchDurationFilter: String = Default.searchDurationFilter {
         didSet { UserDefaults.standard.set(searchDurationFilter, forKey: "searchDurationFilter") }
     }
-    var searchDateFilter: String = "" {
+    var searchDateFilter: String = Default.searchDateFilter {
         didSet { UserDefaults.standard.set(searchDateFilter, forKey: "searchDateFilter") }
     }
 
     // Playback
-    var ytDlpCustomPath: String = "" {
+    var ytDlpCustomPath: String = Default.ytDlpCustomPath {
         didSet { UserDefaults.standard.set(ytDlpCustomPath, forKey: "ytDlpCustomPath") }
     }
-    var preferredQuality: String = "best" {
+    var preferredQuality: String = Default.preferredQuality {
         didSet { UserDefaults.standard.set(preferredQuality, forKey: "preferredQuality") }
     }
-    var defaultPlaybackSpeed: Float = 1.0 {
+    var defaultPlaybackSpeed: Float = Default.defaultPlaybackSpeed {
         didSet { UserDefaults.standard.set(defaultPlaybackSpeed, forKey: "defaultPlaybackSpeed") }
     }
-    var loopVideos: Bool = false {
+    var loopVideos: Bool = Default.loopVideos {
         didSet { UserDefaults.standard.set(loopVideos, forKey: "loopVideos") }
     }
-    var autoPlay: Bool = true {
+    var autoPlay: Bool = Default.autoPlay {
         didSet { UserDefaults.standard.set(autoPlay, forKey: "autoPlay") }
     }
-    var resumePlayback: Bool = true {
+    var resumePlayback: Bool = Default.resumePlayback {
         didSet { UserDefaults.standard.set(resumePlayback, forKey: "resumePlayback") }
     }
 
     // Library
-    var maxHistoryCount: Int = 200 {
+    var maxHistoryCount: Int = Default.maxHistoryCount {
         didSet { UserDefaults.standard.set(maxHistoryCount, forKey: "maxHistoryCount") }
     }
-    var defaultViewMode: String = "grid" {
+    var defaultViewMode: String = Default.defaultViewMode {
         didSet { UserDefaults.standard.set(defaultViewMode, forKey: "defaultViewMode") }
     }
 
     // Continue Watching
-    var continueWatchingEnabled: Bool = true {
+    var continueWatchingEnabled: Bool = Default.continueWatchingEnabled {
         didSet { UserDefaults.standard.set(continueWatchingEnabled, forKey: "continueWatchingEnabled") }
     }
-    var continueWatchingMinPct: Double = 5.0 {
+    var continueWatchingMinPct: Double = Default.continueWatchingMinPct {
         didSet { UserDefaults.standard.set(continueWatchingMinPct, forKey: "continueWatchingMinPct") }
     }
-    var continueWatchingMaxPct: Double = 90.0 {
+    var continueWatchingMaxPct: Double = Default.continueWatchingMaxPct {
         didSet { UserDefaults.standard.set(continueWatchingMaxPct, forKey: "continueWatchingMaxPct") }
     }
 
+    // Captions
+    var captionsEnabled: Bool = Default.captionsEnabled {
+        didSet { UserDefaults.standard.set(captionsEnabled, forKey: "captionsEnabled") }
+    }
+    var captionLanguage: String = Default.captionLanguage {
+        didSet { UserDefaults.standard.set(captionLanguage, forKey: "captionLanguage") }
+    }
+
     // Privacy / SponsorBlock
-    var sponsorBlockEnabled: Bool = true {
+    var sponsorBlockEnabled: Bool = Default.sponsorBlockEnabled {
         didSet { UserDefaults.standard.set(sponsorBlockEnabled, forKey: "sponsorBlockEnabled") }
     }
-    var sponsorBlockCategories: [String] = ["sponsor", "selfpromo", "interaction", "intro", "outro", "preview"] {
+    var sponsorBlockCategories: [String] = Default.sponsorBlockCategories {
         didSet { UserDefaults.standard.set(sponsorBlockCategories, forKey: "sponsorBlockCategories") }
     }
 
@@ -108,6 +143,8 @@ import Foundation
         let cwMax = d.double(forKey: "continueWatchingMaxPct"); if cwMax > 0 { continueWatchingMaxPct = cwMax }
         if d.object(forKey: "sponsorBlockEnabled") != nil { sponsorBlockEnabled = d.bool(forKey: "sponsorBlockEnabled") }
         if let cats = d.stringArray(forKey: "sponsorBlockCategories") { sponsorBlockCategories = cats }
+        if d.object(forKey: "captionsEnabled") != nil { captionsEnabled = d.bool(forKey: "captionsEnabled") }
+        if let v = d.string(forKey: "captionLanguage") { captionLanguage = v }
     }
 
     func toggleSponsorCategory(_ id: String) {
@@ -119,14 +156,29 @@ import Foundation
     }
 
     func resetToDefaults() {
-        primaryInstance = ""; useOnlyPrimary = false; requestTimeout = 10; trendingRegion = "US"
-        trendingType = "default"; showPopularFeed = true
-        searchSortBy = "relevance"; searchDurationFilter = ""; searchDateFilter = ""
-        ytDlpCustomPath = ""; preferredQuality = "best"
-        defaultPlaybackSpeed = 1.0; loopVideos = false; autoPlay = true; resumePlayback = true
-        maxHistoryCount = 200; defaultViewMode = "grid"
-        continueWatchingEnabled = true; continueWatchingMinPct = 5.0; continueWatchingMaxPct = 90.0
-        sponsorBlockEnabled = true
-        sponsorBlockCategories = ["sponsor", "selfpromo", "interaction", "intro", "outro", "preview"]
+        primaryInstance = Default.primaryInstance
+        useOnlyPrimary = Default.useOnlyPrimary
+        requestTimeout = Default.requestTimeout
+        trendingRegion = Default.trendingRegion
+        trendingType = Default.trendingType
+        showPopularFeed = Default.showPopularFeed
+        searchSortBy = Default.searchSortBy
+        searchDurationFilter = Default.searchDurationFilter
+        searchDateFilter = Default.searchDateFilter
+        ytDlpCustomPath = Default.ytDlpCustomPath
+        preferredQuality = Default.preferredQuality
+        defaultPlaybackSpeed = Default.defaultPlaybackSpeed
+        loopVideos = Default.loopVideos
+        autoPlay = Default.autoPlay
+        resumePlayback = Default.resumePlayback
+        maxHistoryCount = Default.maxHistoryCount
+        defaultViewMode = Default.defaultViewMode
+        continueWatchingEnabled = Default.continueWatchingEnabled
+        continueWatchingMinPct = Default.continueWatchingMinPct
+        continueWatchingMaxPct = Default.continueWatchingMaxPct
+        sponsorBlockEnabled = Default.sponsorBlockEnabled
+        sponsorBlockCategories = Default.sponsorBlockCategories
+        captionsEnabled = Default.captionsEnabled
+        captionLanguage = Default.captionLanguage
     }
 }
