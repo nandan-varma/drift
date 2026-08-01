@@ -8,9 +8,11 @@ struct PlayerOverlayContainer<Content: View>: View {
     }
 
     var body: some View {
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .allowsHitTesting(false)
+        ZStack {
+            content
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
     }
 }
 
@@ -25,6 +27,7 @@ struct OverlayRegion<Content: View>: View {
 
     var body: some View {
         content
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
             .allowsHitTesting(true)
     }
 }

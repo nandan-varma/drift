@@ -19,6 +19,15 @@ struct Thumbnail: Decodable, Hashable {
         width = (try c.decodeIfPresent(Int.self, forKey: .width)) ?? 0
         height = (try c.decodeIfPresent(Int.self, forKey: .height)) ?? 0
     }
+
+    /// yt-dlp lumps channel banner crops and the avatar into one flat thumbnail list.
+    /// Banners are named "banner*" and are wide (~6:1); the avatar is roughly square.
+    var isLikelyBanner: Bool {
+        if quality.lowercased().contains("banner") { return true }
+        if quality.lowercased().contains("avatar") { return false }
+        guard width > 0, height > 0 else { return false }
+        return Double(width) / Double(height) > 2.5
+    }
 }
 
 // Invidious instances often embed internal http://host:3000 URLs in JSON responses.

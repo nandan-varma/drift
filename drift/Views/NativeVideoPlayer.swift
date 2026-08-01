@@ -56,19 +56,22 @@ struct NativeVideoPlayer: NSViewRepresentable {
 
         func updateOverlay(view: AVPlayerView, content: AnyView?) {
             if let content {
-                if hostingView == nil {
-                    let hv = NSHostingView(rootView: content)
-                    hv.translatesAutoresizingMaskIntoConstraints = false
-                    view.addSubview(hv)
-                    NSLayoutConstraint.activate([
-                        hv.topAnchor.constraint(equalTo: view.topAnchor),
-                        hv.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-                        hv.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                        hv.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                    ])
-                    hostingView = hv
+                if let hv = hostingView {
+                    hv.rootView = content
+                    hv.frame = view.bounds
                 } else {
-                    hostingView?.rootView = content
+                    let hv = NSHostingView(rootView: content)
+                    // Size hv via plain autoresizing rather than Auto Layout constraints: an
+                    // NSHostingView's SwiftUI content (e.g. caption text, whose height varies
+                    // with line count) reports as its intrinsic content size, and pinning it
+                    // with NSLayoutConstraints lets that intrinsic size fight the pins and
+                    // resize the player. autoresizingMask just stretches the frame with the
+                    // superview and never consults the content's intrinsic size.
+                    hv.translatesAutoresizingMaskIntoConstraints = true
+                    hv.autoresizingMask = [.width, .height]
+                    hv.frame = view.bounds
+                    view.addSubview(hv)
+                    hostingView = hv
                 }
             } else {
                 hostingView?.removeFromSuperview()

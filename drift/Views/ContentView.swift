@@ -60,6 +60,18 @@ struct ContentView: View {
     @State private var suggestions: [String] = []
     @State private var suggestionTask: Task<Void, Never>?
 
+    /// If `query` is a YouTube video link, navigates straight to that video and resets the
+    /// search field instead of running a text search. Returns whether it handled the query.
+    private func openIfYouTubeLink(_ query: String) -> Bool {
+        guard let videoId = youTubeVideoId(from: query) else { return false }
+        suggestionTask?.cancel()
+        searchQuery = ""
+        committedQuery = ""
+        sidebar = nil
+        navPath = [.video(id: videoId)]
+        return true
+    }
+
     private var feedMode: FeedMode {
         if !committedQuery.isEmpty { return .search(committedQuery) }
         if sidebar == .popular { return .popular }
@@ -121,7 +133,7 @@ struct ContentView: View {
                 FeedView(mode: feedMode)
                     .navigationDestination(for: NavDestination.self) { dest in
                         switch dest {
-                        case .video(let id): VideoView(videoId: id)
+                        case .video(let id, let preview): VideoView(videoId: id, preview: preview)
                         case .channel(let id): ChannelView(channelId: id)
                         }
                     }
@@ -149,9 +161,10 @@ struct ContentView: View {
             }
         }
         .onSubmit(of: .search) {
+            guard !searchQuery.isEmpty else { return }
+            if openIfYouTubeLink(searchQuery) { return }
             committedQuery = searchQuery
             navPath = []
-            guard !searchQuery.isEmpty else { return }
             var r = recentSearches.filter { $0 != searchQuery }
             r.insert(searchQuery, at: 0)
             recentSearches = Array(r.prefix(20))
@@ -161,6 +174,7 @@ struct ContentView: View {
             suggestions = []
             suggestionTask?.cancel()
             if searchQuery.isEmpty { committedQuery = ""; return }
+            if openIfYouTubeLink(searchQuery) { return }
             let q = searchQuery
             suggestionTask = Task {
                 try? await Task.sleep(for: .milliseconds(300))
@@ -178,7 +192,7 @@ struct ContentView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if miniPlayer.player != nil {
                 MiniPlayerBar(miniPlayer: miniPlayer) {
-                    navPath.append(.video(miniPlayer.videoId))
+                    navPath.append(.video(id: miniPlayer.videoId, preview: VideoPreview(title: miniPlayer.title, author: "", authorId: "")))
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }

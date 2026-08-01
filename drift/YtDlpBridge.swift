@@ -1,9 +1,32 @@
 import Foundation
-import OSLog
 
-private let log = Logger(subsystem: "com.nandanvarma.drift", category: "YtDlpBridge")
+private final class PipeAccumulator: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage = Data()
+
+    func attach(to handle: FileHandle) {
+        handle.readabilityHandler = { [weak self] fh in
+            let chunk = fh.availableData
+            guard let self, !chunk.isEmpty else { return }
+            self.lock.lock()
+            self.storage.append(chunk)
+            self.lock.unlock()
+        }
+    }
+
+    func finish(draining handle: FileHandle) -> Data {
+        handle.readabilityHandler = nil
+        let remainder = handle.readDataToEndOfFile()
+        lock.lock()
+        if !remainder.isEmpty { storage.append(remainder) }
+        let result = storage
+        lock.unlock()
+        return result
+    }
+}
 
 enum YtDlpBridge {
+    private static let log = DriftLog.ytdlp
     private static let defaultPaths = ["/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp"]
 
     static let qualityFormats: [(id: String, label: String, format: String)] = [
@@ -43,6 +66,57 @@ enum YtDlpBridge {
 
     static let fallbackFormats = ["best[ext=mp4]", "best", "worst"]
 
+    nonisolated private static func runProcess(
+        executable: String, arguments: [String], timeout: TimeInterval?
+    ) async throws -> (stdout: Data, stderr: Data) {
+        let process = Process()
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        process.standardOutput = outPipe
+        process.standardError = errPipe
+
+        let outAccumulator = PipeAccumulator()
+        let errAccumulator = PipeAccumulator()
+        outAccumulator.attach(to: outPipe.fileHandleForReading)
+        errAccumulator.attach(to: errPipe.fileHandleForReading)
+
+        // Launch synchronously, before any cancellation handler exists. `onCancel` below can
+        // fire concurrently with (or even before) a task's operation closure runs; if it called
+        // process.terminate() while process.run() hadn't executed yet, Process raises an
+        // uncatchable NSInvalidArgumentException ("task not launched") that crashes the app.
+        // Launching up front guarantees the process is always already running by the time
+        // cancellation can be observed.
+        try process.run()
+
+        return try await withThrowingTaskGroup(of: (stdout: Data, stderr: Data).self) { group in
+            group.addTask {
+                try await withTaskCancellationHandler {
+                    try await withCheckedThrowingContinuation { continuation in
+                        process.terminationHandler = { _ in
+                            let stdout = outAccumulator.finish(draining: outPipe.fileHandleForReading)
+                            let stderr = errAccumulator.finish(draining: errPipe.fileHandleForReading)
+                            continuation.resume(returning: (stdout, stderr))
+                        }
+                    }
+                } onCancel: {
+                    process.terminate()
+                }
+            }
+            if let timeout {
+                group.addTask {
+                    try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                    process.terminate()
+                    throw YtDlpError.timeout
+                }
+            }
+            let result = try await group.next()!
+            group.cancelAll()
+            return result
+        }
+    }
+
     nonisolated static func streamURL(for videoId: String) async throws -> URL {
         guard let exec = executablePath else {
             log.warning("streamURL: yt-dlp not installed")
@@ -77,14 +151,43 @@ enum YtDlpBridge {
         throw lastError
     }
 
+    nonisolated static func downloadVideo(
+        videoId: String, formatId: String, destinationDirectory: URL
+    ) async throws -> URL {
+        guard let exec = executablePath else {
+            log.warning("downloadVideo: yt-dlp not installed")
+            throw YtDlpError.notInstalled
+        }
+        let format = qualityFormats.first { $0.id == formatId }?.format ?? fallbackFormats[0]
+        log.debug("downloadVideo id=\(videoId) format=\(format) dest=\(destinationDirectory.path)")
+        let (stdout, stderr) = try await runProcess(
+            executable: exec,
+            arguments: [
+                "--no-warnings", "--newline",
+                "-f", format,
+                "-o", "%(title).150s [%(id)s].%(ext)s",
+                "--paths", destinationDirectory.path,
+                "--print", "after_move:filepath",
+                "--no-playlist",
+                "https://www.youtube.com/watch?v=\(videoId)"
+            ],
+            timeout: nil
+        )
+        let out = String(data: stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let path = out.components(separatedBy: "\n").last ?? out
+        guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else {
+            let stderrStr = String(data: stderr, encoding: .utf8) ?? ""
+            log.warning("downloadVideo id=\(videoId) failed: \(stderrStr)")
+            throw YtDlpError.extractionFailed(stderrStr)
+        }
+        log.debug("downloadVideo id=\(videoId) OK path=\(path)")
+        return URL(fileURLWithPath: path)
+    }
+
     nonisolated static func chapters(for videoId: String) async throws -> [Chapter] {
         let start = Date()
         do {
-            let data = try await runYtDlp(arguments: [
-                "--dump-json", "--no-playlist",
-                "--skip-download", "--no-warnings",
-                "https://www.youtube.com/watch?v=\(videoId)"
-            ])
+            let data = try await YtDlpDumpCache.shared.dump(for: videoId)
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let chaptersData = json["chapters"] as? [[String: Any]],
                   let chaptersJSON = try? JSONSerialization.data(withJSONObject: chaptersData) else {
@@ -101,33 +204,17 @@ enum YtDlpBridge {
     }
 
     nonisolated private static func run(exec: String, format: String, videoId: String) async throws -> URL {
-        let process = Process()
-        let pipe = Pipe()
-        let errPipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: exec)
-        process.arguments = ["-g", "--no-playlist", "--format", format,
-                             "https://www.youtube.com/watch?v=\(videoId)"]
-        process.standardOutput = pipe
-        process.standardError = errPipe
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                process.terminationHandler = { _ in
-                    let raw = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-                    let urlString = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                        .components(separatedBy: "\n").first ?? ""
-                    if !urlString.isEmpty, let url = URL(string: urlString) {
-                        continuation.resume(returning: url)
-                    } else {
-                        let stderr = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-                        continuation.resume(throwing: YtDlpError.extractionFailed(stderr))
-                    }
-                }
-                do { try process.run() }
-                catch { continuation.resume(throwing: error) }
-            }
-        } onCancel: {
-            process.terminate()
+        let (stdout, stderr) = try await runProcess(
+            executable: exec,
+            arguments: ["-g", "--no-playlist", "--format", format, "https://www.youtube.com/watch?v=\(videoId)"],
+            timeout: nil
+        )
+        let raw = String(data: stdout, encoding: .utf8) ?? ""
+        let urlString = raw.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n").first ?? ""
+        guard !urlString.isEmpty, let url = URL(string: urlString) else {
+            throw YtDlpError.extractionFailed(String(data: stderr, encoding: .utf8) ?? "")
         }
+        return url
     }
 
     nonisolated static func comments(for videoId: String) async throws -> CommentsResponse {
@@ -154,11 +241,7 @@ enum YtDlpBridge {
     nonisolated static func videoDetail(for videoId: String) async throws -> VideoDetail {
         let start = Date()
         do {
-            let data = try await runYtDlp(arguments: [
-                "--dump-json", "--no-playlist",
-                "--skip-download", "--no-warnings",
-                "https://www.youtube.com/watch?v=\(videoId)"
-            ])
+            let data = try await YtDlpDumpCache.shared.dump(for: videoId)
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 throw YtDlpError.extractionFailed("Invalid JSON output")
             }
@@ -171,7 +254,27 @@ enum YtDlpBridge {
         }
     }
 
-    nonisolated private static func runYtDlp(
+    nonisolated static func channelDetail(for channelId: String) async throws -> ChannelDetail {
+        let start = Date()
+        do {
+            let data = try await runYtDlp(arguments: [
+                "--dump-single-json", "--flat-playlist", "--playlist-items", "1-30",
+                "--no-warnings", "--skip-download",
+                "https://www.youtube.com/channel/\(channelId)/videos"
+            ], timeout: 20)
+            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw YtDlpError.extractionFailed("Invalid JSON output")
+            }
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            log.debug("channelDetail id=\(channelId) OK (\(ms)ms)")
+            return ChannelDetail(fromYtDlp: json, channelId: channelId)
+        } catch {
+            log.warning("channelDetail id=\(channelId) failed: \(error.localizedDescription)")
+            throw error
+        }
+    }
+
+    nonisolated fileprivate static func runYtDlp(
         arguments: [String],
         timeout: TimeInterval = 15
     ) async throws -> Data {
@@ -179,86 +282,16 @@ enum YtDlpBridge {
             log.warning("yt-dlp not installed")
             throw YtDlpError.notInstalled
         }
-        let args = arguments.joined(separator: " ")
-        log.debug("run args=\(args)")
-        let process = Process()
-        let pipe = Pipe()
-        let errPipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: exec)
-        process.arguments = arguments
-        process.standardOutput = pipe
-        process.standardError = errPipe
-
-        return try await withThrowingTaskGroup(of: Data.self) { group in
-            group.addTask {
-                try await withTaskCancellationHandler {
-                    try await withCheckedThrowingContinuation { continuation in
-                        process.terminationHandler = { _ in
-                            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                            let stderr = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-                            if data.isEmpty, !stderr.isEmpty {
-                                log.warning("yt-dlp stderr: \(stderr)")
-                                continuation.resume(throwing: YtDlpError.extractionFailed(stderr))
-                            } else {
-                                continuation.resume(returning: data)
-                            }
-                        }
-                        do { try process.run() }
-                        catch { continuation.resume(throwing: error) }
-                    }
-                } onCancel: {
-                    log.debug("yt-dlp cancelled, terminating")
-                    process.terminate()
-                }
-            }
-            group.addTask {
-                try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                log.warning("yt-dlp timed out after \(timeout)s")
-                process.terminate()
-                throw YtDlpError.timeout
-            }
-            let result = try await group.next()!
-            group.cancelAll()
-            let size = ByteCountFormatter.string(fromByteCount: Int64(result.count), countStyle: .file)
-            log.debug("yt-dlp done size=\(size)")
-            return result
+        log.debug("run args=\(arguments.joined(separator: " "))")
+        let (stdout, stderr) = try await runProcess(executable: exec, arguments: arguments, timeout: timeout)
+        if stdout.isEmpty, !stderr.isEmpty {
+            let stderrStr = String(data: stderr, encoding: .utf8) ?? ""
+            log.warning("yt-dlp stderr: \(stderrStr)")
+            throw YtDlpError.extractionFailed(stderrStr)
         }
-    }
-
-    nonisolated private static func runYtDlpUntimed(arguments: [String]) async throws -> Data {
-        guard let exec = executablePath else {
-            log.warning("yt-dlp not installed")
-            throw YtDlpError.notInstalled
-        }
-        let args = arguments.joined(separator: " ")
-        log.debug("runUntimed args=\(args)")
-        let process = Process()
-        let pipe = Pipe()
-        let errPipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: exec)
-        process.arguments = arguments
-        process.standardOutput = pipe
-        process.standardError = errPipe
-
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                process.terminationHandler = { _ in
-                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                    let stderr = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-                    if data.isEmpty, !stderr.isEmpty {
-                        log.warning("yt-dlp stderr: \(stderr)")
-                        continuation.resume(throwing: YtDlpError.extractionFailed(stderr))
-                    } else {
-                        continuation.resume(returning: data)
-                    }
-                }
-                do { try process.run() }
-                catch { continuation.resume(throwing: error) }
-            }
-        } onCancel: {
-            log.debug("yt-dlp untimed cancelled, terminating")
-            process.terminate()
-        }
+        let size = ByteCountFormatter.string(fromByteCount: Int64(stdout.count), countStyle: .file)
+        log.debug("yt-dlp done size=\(size)")
+        return stdout
     }
 
     enum YtDlpError: LocalizedError {
@@ -271,5 +304,36 @@ enum YtDlpBridge {
             case .timeout: return "yt-dlp timed out"
             }
         }
+    }
+}
+
+actor YtDlpDumpCache {
+    static let shared = YtDlpDumpCache()
+
+    private var inFlight: [String: Task<Data, Error>] = [:]
+
+    func dump(for videoId: String) async throws -> Data {
+        if let existing = inFlight[videoId] {
+            return try await existing.value
+        }
+        let task = Task<Data, Error> {
+            var lastError: Error = YtDlpBridge.YtDlpError.extractionFailed()
+            for attempt in 1...2 {
+                do {
+                    return try await YtDlpBridge.runYtDlp(arguments: [
+                        "--dump-json", "--no-playlist",
+                        "--skip-download", "--no-warnings",
+                        "https://www.youtube.com/watch?v=\(videoId)"
+                    ], timeout: 30)
+                } catch {
+                    lastError = error
+                    DriftLog.ytdlp.warning("dump attempt \(attempt)/2 failed id=\(videoId): \(error.localizedDescription)")
+                }
+            }
+            throw lastError
+        }
+        inFlight[videoId] = task
+        defer { inFlight[videoId] = nil }
+        return try await task.value
     }
 }

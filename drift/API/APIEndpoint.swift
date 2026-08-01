@@ -138,6 +138,29 @@ enum APIEndpoint {
         return items
     }
 
+    var expectsJSON: Bool {
+        switch self {
+        case .annotations: return false
+        case .captions(_, let label): return label == nil
+        default: return true
+        }
+    }
+
+    var healthGroup: String {
+        switch self {
+        case .video: return "videos"
+        case .channel, .channelVideos, .channelShorts, .channelStreams,
+             .channelPlaylists, .channelRelated, .channelCommunity, .channelSearch:
+            return "channels"
+        case .comments, .postComments: return "comments"
+        case .captions, .annotations: return "captions"
+        case .trending, .popular, .instanceTrending: return "discovery"
+        case .search, .searchSuggestions: return "search"
+        case .stats: return "stats"
+        case .playlists, .mixes, .hashtag, .resolveURL, .clips, .post: return "general"
+        }
+    }
+
     var defaultTTL: TimeInterval {
         switch self {
         case .video: return 1800

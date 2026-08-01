@@ -7,6 +7,7 @@ enum APIError: LocalizedError, Equatable {
     case cancelled
     case invalidURL
     case noData
+    case timeout
 
     var errorDescription: String? {
         switch self {
@@ -16,6 +17,7 @@ enum APIError: LocalizedError, Equatable {
         case .cancelled:          return "Request cancelled"
         case .invalidURL:         return "Invalid URL"
         case .noData:             return "No data received"
+        case .timeout:            return "Request timed out"
         }
     }
 }

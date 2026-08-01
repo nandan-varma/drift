@@ -1,28 +1,19 @@
 import Foundation
-import OSLog
-
-private let log = Logger(subsystem: "com.nandanvarma.drift", category: "APIClient")
 
 final class InvidiousAPIClient: InvidiousAPIProtocol {
     private let session: URLSession
     private let decoder: JSONDecoder
     private let cache = APICache()
 
-    let defaultInstances = [
-        "https://yewtu.be",
-        "https://inv.nadeko.net",
-        "https://invidious.io",
-        "https://vid.puffyan.us",
-        "https://invidious.lunar.icu",
-        "https://yt.cdaut.de",
-        "https://invidious.privacydev.net",
-        "https://inv.zoomerville.com"
-    ]
+    private let tierSize = 3
 
     init(session: URLSession = .shared, decoder: JSONDecoder = .init()) {
         self.session = session
         self.decoder = decoder
+        Task { await InstanceDirectory.shared.refreshIfNeeded() }
     }
+
+    var defaultInstances: [String] { InstanceDirectory.shared.current }
 
     var instances: [String] {
         let s = AppSettings.shared
@@ -38,63 +29,147 @@ final class InvidiousAPIClient: InvidiousAPIProtocol {
     // MARK: - Core fetch
 
     private func fetchData(endpoint: APIEndpoint) async throws -> Data {
+        let requestId = UUID().uuidString.prefix(8)
+        let group = endpoint.healthGroup
         let allInstances = instances
         guard !allInstances.isEmpty else { throw APIError.noInstances }
         let timeout = AppSettings.shared.requestTimeout
         let baseURLs = allInstances.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
-        log.debug("fetchData path=\(endpoint.path) instances=\(baseURLs.count) timeout=\(timeout)")
+        let ordered = await InstanceHealthStore.shared.order(baseURLs, group: group)
+        let overallStart = DispatchTime.now()
 
-        return try await withThrowingTaskGroup(of: (String, Data).self) { group in
-            for base in baseURLs {
+        DriftLog.api.info("fetch[\(requestId)] START path=\(endpoint.path) group=\(group) candidates=\(ordered.count)")
+
+        let tier1 = Array(ordered.prefix(tierSize))
+        let tier2 = Array(ordered.dropFirst(tierSize))
+
+        if let data = try await raceInstances(tier1, endpoint: endpoint, group: group, timeout: timeout, requestId: requestId) {
+            logOverall(requestId: requestId, endpoint: endpoint, start: overallStart, tier: 1, bytes: data.count)
+            return data
+        }
+        guard !tier2.isEmpty else {
+            let ms = elapsedMs(since: overallStart)
+            DriftLog.api.error("fetch[\(requestId)] FAILED path=\(endpoint.path) all \(ordered.count) instances failed (\(ms)ms)")
+            throw APIError.noInstances
+        }
+        DriftLog.api.warning("fetch[\(requestId)] tier1 (\(tier1.count)) exhausted for path=\(endpoint.path), trying \(tier2.count) more")
+        let tier2Timeout = min(timeout, 5)
+        if let data = try await raceInstances(tier2, endpoint: endpoint, group: group, timeout: tier2Timeout, requestId: requestId) {
+            logOverall(requestId: requestId, endpoint: endpoint, start: overallStart, tier: 2, bytes: data.count)
+            return data
+        }
+        let ms = elapsedMs(since: overallStart)
+        DriftLog.api.error("fetch[\(requestId)] FAILED path=\(endpoint.path) all \(ordered.count) instances failed (\(ms)ms)")
+        throw APIError.noInstances
+    }
+
+    private func raceInstances(
+        _ bases: [String], endpoint: APIEndpoint, group: String, timeout: TimeInterval, requestId: Substring
+    ) async throws -> Data? {
+        guard !bases.isEmpty else { return nil }
+        return await withThrowingTaskGroup(of: (String, Data)?.self) { taskGroup in
+            for base in bases {
                 guard let url = buildURL(base: base, endpoint: endpoint) else { continue }
-                group.addTask {
+                taskGroup.addTask {
                     var req = URLRequest(url: url, timeoutInterval: timeout)
                     req.cachePolicy = .reloadIgnoringLocalCacheData
-                    let start = Date()
-                    let (data, response) = try await self.session.data(for: req)
-                    let ms = Int(Date().timeIntervalSince(start) * 1000)
-                    guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                        let code = (response as? HTTPURLResponse)?.statusCode ?? -1
-                        log.warning("instance \(base) returned HTTP \(code) for \(endpoint.path) (\(ms)ms)")
-                        throw APIError.badStatus(code)
+                    let start = DispatchTime.now()
+                    do {
+                        let (data, response) = try await self.dataWithDeadline(for: req, timeout: timeout)
+                        let ms = self.elapsedMs(since: start)
+                        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                            let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+                            await InstanceHealthStore.shared.record(base, group: group, success: false, latencyMs: ms)
+                            DriftLog.api.warning("fetch[\(requestId)] attempt instance=\(base) path=\(endpoint.path) status=\(code) ms=\(ms) FAIL")
+                            return nil
+                        }
+                        guard !endpoint.expectsJSON || Self.looksLikeJSON(data) else {
+                            await InstanceHealthStore.shared.record(base, group: group, success: false, latencyMs: ms)
+                            DriftLog.api.warning(
+                                "fetch[\(requestId)] instance=\(base) path=\(endpoint.path) ms=\(ms) non-JSON body (anti-bot challenge?) FAIL"
+                            )
+                            return nil
+                        }
+                        await InstanceHealthStore.shared.record(base, group: group, success: true, latencyMs: ms)
+                        DriftLog.api.debug("fetch[\(requestId)] attempt instance=\(base) path=\(endpoint.path) status=200 ms=\(ms) bytes=\(data.count) OK")
+                        return (base, data)
+                    } catch {
+                        let ms = self.elapsedMs(since: start)
+                        guard !Self.isCancellation(error) else {
+                            DriftLog.api.debug("fetch[\(requestId)] instance=\(base) path=\(endpoint.path) ms=\(ms) cancelled (superseded)")
+                            return nil
+                        }
+                        await InstanceHealthStore.shared.record(base, group: group, success: false, latencyMs: ms)
+                        DriftLog.api.warning(
+                            "fetch[\(requestId)] instance=\(base) path=\(endpoint.path) ms=\(ms) error=\(error.localizedDescription) FAIL"
+                        )
+                        return nil
                     }
-                    log.debug("instance \(base) OK for \(endpoint.path) (\(ms)ms)")
-                    return (base, data)
                 }
             }
-            var lastError: Error = APIError.noInstances
-            var tried = 0
-            while let result = await group.nextResult() {
-                tried += 1
-                switch result {
-                case .success(let (base, data)):
-                    log.debug("winner instance=\(base) for \(endpoint.path) (tried \(tried)/\(baseURLs.count))")
-                    group.cancelAll()
-                    return data
-                case .failure(let error):
-                    if error is CancellationError { continue }
-                    lastError = error
+            var winner: (String, Data)?
+            while let result = await taskGroup.nextResult() {
+                if case .success(let value) = result, let value {
+                    winner = value
+                    taskGroup.cancelAll()
+                    break
                 }
             }
-            log.error("all instances failed for \(endpoint.path): \(lastError.localizedDescription)")
-            throw lastError
+            if let (base, _) = winner {
+                DriftLog.api.debug("fetch[\(requestId)] winner=\(base) path=\(endpoint.path)")
+            }
+            return winner?.1
+        }
+    }
+
+    private func logOverall(requestId: Substring, endpoint: APIEndpoint, start: DispatchTime, tier: Int, bytes: Int) {
+        let ms = elapsedMs(since: start)
+        DriftLog.api.info("fetch[\(requestId)] DONE path=\(endpoint.path) tier=\(tier) bytes=\(bytes) totalMs=\(ms)")
+    }
+
+    private func elapsedMs(since start: DispatchTime) -> Int {
+        Int(Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
+    }
+
+    private static func looksLikeJSON(_ data: Data) -> Bool {
+        guard let first = data.first(where: { $0 != 0x20 && $0 != 0x09 && $0 != 0x0A && $0 != 0x0D }) else { return false }
+        return first == 0x7B || first == 0x5B
+    }
+
+    private static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let urlError = error as? URLError, urlError.code == .cancelled { return true }
+        return false
+    }
+
+    private func dataWithDeadline(for req: URLRequest, timeout: TimeInterval) async throws -> (Data, URLResponse) {
+        try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
+            group.addTask { try await self.session.data(for: req) }
+            group.addTask {
+                try await Task.sleep(for: .seconds(timeout))
+                throw APIError.timeout
+            }
+            defer { group.cancelAll() }
+            return try await group.next()!
         }
     }
 
     private func fetch<T: Decodable>(_ type: T.Type = T.self, endpoint: APIEndpoint) async throws -> T {
         let key = cacheKey(for: endpoint)
+        let start = DispatchTime.now()
         if endpoint.defaultTTL > 0,
            let data = await cache.get(key),
            let decoded = try? decoder.decode(T.self, from: data) {
-            log.debug("cache hit key=\(key)")
+            DriftLog.api.debug("cache HIT key=\(key) ms=\(elapsedMs(since: start))")
             return decoded
         }
-        log.debug("cache miss key=\(key)")
         let data = try await fetchData(endpoint: endpoint)
+        let decodeStart = DispatchTime.now()
         guard let decoded = try? decoder.decode(T.self, from: data) else {
-            log.error("decode failed for key=\(key)")
+            DriftLog.api.error("decode FAILED key=\(key) type=\(T.self) bytes=\(data.count)")
             throw APIError.decodingFailed
         }
+        DriftLog.api.debug("cache MISS key=\(key) decodeMs=\(elapsedMs(since: decodeStart)) totalMs=\(elapsedMs(since: start))")
         if endpoint.defaultTTL > 0 {
             await cache.set(key, data: data, ttl: endpoint.defaultTTL)
         }
@@ -169,14 +244,14 @@ final class InvidiousAPIClient: InvidiousAPIProtocol {
             for await r in group {
                 if let detail = r {
                     group.cancelAll()
-                    log.debug("video detail resolved id=\(id)")
+                    DriftLog.api.debug("video detail resolved id=\(id)")
                     return detail
                 }
             }
             return nil
         }
         guard let detail = result else {
-            log.error("video detail failed: both Invidious and yt-dlp returned nil id=\(id)")
+            DriftLog.api.error("video detail failed: both Invidious and yt-dlp returned nil id=\(id)")
             throw APIError.noInstances
         }
         return detail
@@ -207,7 +282,7 @@ final class InvidiousAPIClient: InvidiousAPIProtocol {
             return nil
         }
         guard let resp = result else {
-            log.error("comments failed: all sources returned nil id=\(videoId)")
+            DriftLog.api.error("comments failed: all sources returned nil id=\(videoId)")
             throw APIError.noInstances
         }
         return resp
@@ -242,7 +317,23 @@ final class InvidiousAPIClient: InvidiousAPIProtocol {
     // MARK: - Channel
 
     func channel(id: String) async throws -> ChannelDetail {
-        try await fetch(endpoint: .channel(id: id))
+        let result: ChannelDetail? = await withTaskGroup(of: ChannelDetail?.self) { group in
+            group.addTask { try? await self.fetch(endpoint: .channel(id: id)) }
+            group.addTask { try? await YtDlpBridge.channelDetail(for: id) }
+            for await r in group {
+                if let detail = r {
+                    group.cancelAll()
+                    DriftLog.api.debug("channel detail resolved id=\(id)")
+                    return detail
+                }
+            }
+            return nil
+        }
+        guard let detail = result else {
+            DriftLog.api.error("channel detail failed: both Invidious and yt-dlp returned nil id=\(id)")
+            throw APIError.noInstances
+        }
+        return detail
     }
 
     func channelVideos(id: String, page: Int = 1, sortBy: ChannelVideoSort = .newest) async throws -> ChannelVideosResponse {
@@ -295,14 +386,14 @@ final class InvidiousAPIClient: InvidiousAPIProtocol {
             let (_, response) = try await session.data(for: req)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                 let code = (response as? HTTPURLResponse)?.statusCode ?? -1
-                log.warning("testInstance \(instance) returned HTTP \(code)")
+                DriftLog.api.warning("testInstance \(instance) returned HTTP \(code)")
                 return .failure(APIError.badStatus(code))
             }
             let ms = Int(Date().timeIntervalSince(start) * 1000)
-            log.debug("testInstance \(instance) OK (\(ms)ms)")
+            DriftLog.api.debug("testInstance \(instance) OK (\(ms)ms)")
             return .success((instance, ms))
         } catch {
-            log.warning("testInstance \(instance) error: \(error.localizedDescription)")
+            DriftLog.api.warning("testInstance \(instance) error: \(error.localizedDescription)")
             return .failure(error)
         }
     }

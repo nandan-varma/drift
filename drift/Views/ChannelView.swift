@@ -77,10 +77,10 @@ struct ChannelView: View {
             LinearGradient(colors: [.clear, .black.opacity(0.25)], startPoint: .top, endPoint: .bottom)
                 .frame(height: 60)
         }
-        .padding(.bottom, 52)
         .overlay(alignment: .bottomLeading) {
             channelInfoRow.offset(y: 44)
         }
+        .padding(.bottom, 52)
     }
 
     private var bannerPlaceholder: some View {
@@ -182,7 +182,10 @@ struct ChannelView: View {
 
             LazyVGrid(columns: columns, spacing: 20) {
                 ForEach(videos) { video in
-                    NavigationLink(value: NavDestination.video(video.videoId)) {
+                    NavigationLink(value: NavDestination.video(
+                        id: video.videoId,
+                        preview: VideoPreview(title: video.title, author: video.author, authorId: video.authorId)
+                    )) {
                         VideoCard(video: video)
                     }
                     .buttonStyle(.plain)

@@ -91,7 +91,10 @@ struct FeedView: View {
                                 ScrollView(.horizontal, showsIndicators: false) {
                                     HStack(spacing: 12) {
                                         ForEach(continueWatching) { entry in
-                                            NavigationLink(value: NavDestination.video(entry.videoId)) {
+                                            NavigationLink(value: NavDestination.video(
+                                                id: entry.videoId,
+                                                preview: VideoPreview(title: entry.title, author: entry.author, authorId: entry.authorId)
+                                            )) {
                                                 ContinueWatchingCard(entry: entry)
                                             }
                                             .buttonStyle(.plain)
@@ -244,7 +247,10 @@ struct FeedView: View {
     @ViewBuilder
     private var videoItems: some View {
         ForEach(displayVideos) { video in
-            NavigationLink(value: NavDestination.video(video.videoId)) {
+            NavigationLink(value: NavDestination.video(
+                id: video.videoId,
+                preview: VideoPreview(title: video.title, author: video.author, authorId: video.authorId)
+            )) {
                 if viewMode == .grid {
                     VideoCard(video: video)
                 } else {

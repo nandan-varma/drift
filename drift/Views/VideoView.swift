@@ -1,14 +1,25 @@
-import SwiftUI
+import AppKit
 import AVKit
 import MediaPlayer
 import OSLog
+import SwiftUI
 
 private let log = Logger(subsystem: "com.nandanvarma.drift", category: "VideoView")
+
+// MARK: - Download state
+
+enum DownloadState: Equatable {
+    case idle
+    case downloading
+    case done(URL)
+    case failed(String)
+}
 
 // MARK: - VideoView
 
 struct VideoView: View {
     let videoId: String
+    var preview: VideoPreview?
     @Environment(SubscriptionStore.self) private var store
     @Environment(WatchStore.self) private var watchStore
     @Environment(\.apiClient) private var api
@@ -33,11 +44,15 @@ struct VideoView: View {
     @State private var isLoadingMeta = true
     @State private var videoLoadError: String?
 
+    // Download
+    @State private var downloadState: DownloadState = .idle
+
     // Comments
     @State private var comments: [Comment] = []
     @State private var continuation: String?
     @State private var commentSort: CommentSort = .top
-    @State private var isLoadingComments = true
+    @State private var isLoadingComments = false
+    @State private var commentsLoaded = false
     @State private var isLoadingMoreComments = false
 
     // SponsorBlock
@@ -71,11 +86,14 @@ struct VideoView: View {
             scrollContent
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle(video?.title ?? "")
-        .navigationSubtitle(video?.author ?? "")
+        .navigationTitle(video?.title ?? preview?.title ?? "")
+        .navigationSubtitle(video?.author ?? preview?.author ?? "")
         .toolbar { toolbarContent }
         .task { await loadAll() }
-        .onChange(of: commentSort) { Task { await reloadComments() } }
+        .onChange(of: commentSort) {
+            guard commentsLoaded else { return }
+            Task { await reloadComments() }
+        }
         .onChange(of: playbackRate) {
             controller.playbackRate = playbackRate
             guard let p = player, p.timeControlStatus != .paused else { return }
@@ -91,14 +109,19 @@ struct VideoView: View {
             VStack(alignment: .leading, spacing: 0) {
                 metaSection
                 if !chapters.isEmpty {
-                    VideoChaptersView(
-                        chapters: chapters,
-                        currentChapter: currentChapter,
-                        duration: Double(video?.lengthSeconds ?? 0),
-                        onSeek: { time in
-                            player?.seek(to: CMTime(seconds: time, preferredTimescale: 600))
-                        }
-                    )
+                    // AVPlayer.currentTime() isn't @Observable, so currentChapter must be
+                    // recomputed on a timer rather than relying on SwiftUI's normal diffing —
+                    // see "Reactive AVPlayer Properties" in CLAUDE.md.
+                    TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                        VideoChaptersView(
+                            chapters: chapters,
+                            currentChapter: currentChapter,
+                            duration: Double(video?.lengthSeconds ?? 0),
+                            onSeek: { time in
+                                player?.seek(to: CMTime(seconds: time, preferredTimescale: 600))
+                            }
+                        )
+                    }
                     .padding(.horizontal)
                     .padding(.vertical, 4)
                 }
@@ -192,24 +215,6 @@ struct VideoView: View {
                             }
                         }
 
-                        // Chapter markers on timeline
-                        if chapters.count > 1, let dur = video?.lengthSeconds, dur > 0 {
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    ForEach(chapters) { ch in
-                                        let fraction = ch.startTime / Double(dur)
-                                        Rectangle()
-                                            .fill(Color.accentColor)
-                                            .frame(width: 2)
-                                            .offset(x: CGFloat(fraction) * geo.size.width)
-                                    }
-                                }
-                                .frame(height: 44)
-                                .frame(maxHeight: .infinity, alignment: .bottom)
-                                .allowsHitTesting(false)
-                            }
-                        }
-
                         // Caption overlay — TimelineView drives per-frame time reads
                         if !captionCues.isEmpty {
                             OverlayRegion(alignment: .bottom) {
@@ -289,15 +294,39 @@ struct VideoView: View {
 
     // MARK: - Meta
 
+    @ViewBuilder
+    private var previewHeader: some View {
+        if let preview {
+            Text(preview.title)
+                .font(.title3.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .padding(.horizontal).padding(.top, 12).padding(.bottom, 10)
+
+            if preview.authorId.isEmpty {
+                Text(preview.author).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    .padding(.horizontal).padding(.bottom, 10)
+            } else {
+                NavigationLink(value: NavDestination.channel(preview.authorId)) {
+                    Text(preview.author).font(.subheadline.weight(.semibold)).lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal).padding(.bottom, 10)
+            }
+        }
+    }
+
     private var metaSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             if isLoadingMeta {
+                previewHeader
                 HStack {
                     ProgressView()
-                    Text("Loading…").foregroundStyle(.secondary).font(.callout)
+                    Text(preview == nil ? "Loading…" : "Loading details…").foregroundStyle(.secondary).font(.callout)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
+                .padding(.horizontal).padding(.bottom, 12)
+                .padding(.top, preview == nil ? 12 : 0)
             } else if let video {
                 // Title
                 Text(video.title)
@@ -358,6 +387,9 @@ struct VideoView: View {
                         .padding(.horizontal).padding(.top, 6)
                 }
 
+                // Actions
+                actionsRow.padding(.top, 10)
+
                 // Playback controls
                 playbackControlsRow.padding(.top, 8)
 
@@ -396,6 +428,18 @@ struct VideoView: View {
                     }
                     .padding(.horizontal).padding(.vertical, 10)
                 }
+            } else if let preview {
+                previewHeader
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Could not load full video details", systemImage: "wifi.exclamationmark")
+                        .font(.callout.weight(.medium)).foregroundStyle(.secondary)
+                    if let err = videoLoadError {
+                        Text(err).foregroundStyle(.tertiary).font(.caption)
+                    }
+                    Button("Retry") { Task { await loadAll() } }
+                        .buttonStyle(.borderedProminent).controlSize(.small)
+                }
+                .padding(.horizontal).padding(.bottom, 12)
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Could not reach any Invidious instance", systemImage: "wifi.exclamationmark")
@@ -415,6 +459,89 @@ struct VideoView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: - Actions
+
+    private var youtubeURL: URL? { URL(string: "https://youtu.be/\(videoId)") }
+
+    private var downloadsDirectory: URL {
+        FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+    }
+
+    private var actionsRow: some View {
+        HStack(spacing: 10) {
+            if let youtubeURL {
+                ShareLink(item: youtubeURL) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(.bordered).controlSize(.small)
+            }
+
+            downloadButton
+
+            if let youtubeURL {
+                Button {
+                    NSWorkspace.shared.open(youtubeURL)
+                } label: {
+                    Label("Open in Browser", systemImage: "safari")
+                }
+                .buttonStyle(.bordered).controlSize(.small)
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal)
+    }
+
+    @ViewBuilder
+    private var downloadButton: some View {
+        switch downloadState {
+        case .idle:
+            Button {
+                Task { await startDownload() }
+            } label: {
+                Label("Download", systemImage: "arrow.down.circle")
+            }
+            .buttonStyle(.bordered).controlSize(.small)
+        case .downloading:
+            Button {} label: {
+                Label("Downloading…", systemImage: "arrow.down.circle")
+            }
+            .buttonStyle(.bordered).controlSize(.small)
+            .disabled(true)
+        case .done(let fileURL):
+            Button {
+                NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+            } label: {
+                Label("Show in Finder", systemImage: "checkmark.circle.fill")
+            }
+            .buttonStyle(.bordered).controlSize(.small)
+            .tint(.green)
+        case .failed(let message):
+            Button {
+                Task { await startDownload() }
+            } label: {
+                Label("Retry Download", systemImage: "exclamationmark.circle")
+            }
+            .buttonStyle(.bordered).controlSize(.small)
+            .help(message)
+        }
+    }
+
+    private func startDownload() async {
+        downloadState = .downloading
+        do {
+            let fileURL = try await YtDlpBridge.downloadVideo(
+                videoId: videoId,
+                formatId: selectedQuality.isEmpty ? "best" : selectedQuality,
+                destinationDirectory: downloadsDirectory
+            )
+            downloadState = .done(fileURL)
+        } catch {
+            downloadState = .failed(error.localizedDescription)
+        }
     }
 
     private var playbackControlsRow: some View {
@@ -530,7 +657,10 @@ struct VideoView: View {
             Text("Related").font(.subheadline.weight(.semibold))
                 .padding(.horizontal).padding(.top, 4).padding(.bottom, 8)
             ForEach(videos.prefix(15)) { v in
-                NavigationLink(value: NavDestination.video(v.videoId)) {
+                NavigationLink(value: NavDestination.video(
+                    id: v.videoId,
+                    preview: VideoPreview(title: v.title, author: v.author, authorId: v.authorId)
+                )) {
                     VideoListRow(video: v)
                 }
                 .buttonStyle(.plain)
@@ -545,18 +675,28 @@ struct VideoView: View {
             HStack {
                 Text("Comments").font(.subheadline.weight(.semibold))
                 Spacer()
-                Picker("Sort", selection: $commentSort) {
-                    ForEach(CommentSort.allCases, id: \.self) { s in Text(s.label).tag(s) }
+                if commentsLoaded {
+                    Picker("Sort", selection: $commentSort) {
+                        ForEach(CommentSort.allCases, id: \.self) { s in Text(s.label).tag(s) }
+                    }
+                    .pickerStyle(.segmented).labelsHidden()
+                    .frame(width: 130)
+                    .disabled(isLoadingComments)
+                    .opacity(comments.isEmpty && !isLoadingComments ? 0 : 1)
                 }
-                .pickerStyle(.segmented).labelsHidden()
-                .frame(width: 130)
-                .disabled(isLoadingComments)
-                .opacity(comments.isEmpty && !isLoadingComments ? 0 : 1)
             }
             .padding(.horizontal).padding(.vertical, 10)
 
             if isLoadingComments {
                 ProgressView().frame(maxWidth: .infinity).padding()
+            } else if !commentsLoaded {
+                Button {
+                    Task { await reloadComments() }
+                } label: {
+                    Label("Show Comments", systemImage: "bubble.left.and.bubble.right")
+                }
+                .buttonStyle(.bordered).controlSize(.small)
+                .padding(.horizontal).padding(.bottom, 12)
             } else if comments.isEmpty {
                 Text("No comments.")
                     .font(.callout).foregroundStyle(.secondary)
@@ -602,7 +742,6 @@ struct VideoView: View {
     private func loadAll() async {
         log.debug("loadAll videoId=\(videoId)")
         isLoadingMeta = true
-        isLoadingComments = true
         watchStore.trackIfNeeded(videoId: videoId)
 
         if MiniPlayerState.shared.videoId == videoId, let p = MiniPlayerState.shared.reclaim() {
@@ -699,7 +838,6 @@ struct VideoView: View {
     private func loadMeta() async {
         log.debug("loadMeta start videoId=\(videoId)")
         async let videoTask    = api.video(id: videoId)
-        async let commentsTask = api.comments(videoId: videoId, sortBy: commentSort, source: .youtube)
         async let sponsorTask  = fetchSponsorSegments()
         async let chaptersTask = YtDlpBridge.chapters(for: videoId)
         do {
@@ -720,17 +858,10 @@ struct VideoView: View {
             log.error("video API failed: \(error.localizedDescription)")
             videoLoadError = error.localizedDescription
         }
-        if let c = try? await commentsTask {
-            comments = c.comments; continuation = c.continuation
-            log.debug("comments OK count=\(c.comments.count)")
-        } else {
-            log.warning("comments failed or nil")
-        }
         sponsorSegments = await sponsorTask
         chapters = (try? await chaptersTask) ?? []
         log.debug("chapters=\(chapters.count) sponsor=\(sponsorSegments.count)")
         isLoadingMeta = false
-        isLoadingComments = false
         log.debug("loadMeta done")
     }
 
@@ -755,7 +886,7 @@ struct VideoView: View {
     private func reloadComments() async {
         isLoadingComments = true
         comments = []; continuation = nil
-        defer { isLoadingComments = false }
+        defer { isLoadingComments = false; commentsLoaded = true }
         if let c = try? await api.comments(videoId: videoId, sortBy: commentSort, source: .youtube) {
             comments = c.comments; continuation = c.continuation
         }
