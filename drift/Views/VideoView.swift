@@ -79,11 +79,15 @@ struct VideoView: View {
 
     private let speeds: [Float] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
 
+    private static let wideLayoutThreshold: CGFloat = 900
+
     var body: some View {
-        VStack(spacing: 0) {
-            playerPane
-            Divider()
-            scrollContent
+        GeometryReader { proxy in
+            if proxy.size.width >= Self.wideLayoutThreshold {
+                wideLayout
+            } else {
+                narrowLayout
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(video?.title ?? preview?.title ?? "")
@@ -104,32 +108,87 @@ struct VideoView: View {
         .focusedSceneValue(\.playerController, controller)
     }
 
-    private var scrollContent: some View {
+    private var narrowLayout: some View {
+        VStack(spacing: 0) {
+            playerPane
+            Divider()
+            narrowScrollColumn
+        }
+    }
+
+    private var wideLayout: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                playerPane
+                Divider()
+                mainScrollColumn
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Divider()
+
+            sidebarRail
+                .frame(width: 340)
+                .frame(maxHeight: .infinity)
+        }
+    }
+
+    private var mainScrollColumn: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                metaSection
+                Divider().padding(.vertical, 8)
+                commentsSection
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var narrowScrollColumn: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 metaSection
                 if !chapters.isEmpty {
-                    // AVPlayer.currentTime() isn't @Observable, so currentChapter must be
-                    // recomputed on a timer rather than relying on SwiftUI's normal diffing —
-                    // see "Reactive AVPlayer Properties" in CLAUDE.md.
-                    TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                        VideoChaptersView(
-                            chapters: chapters,
-                            currentChapter: currentChapter,
-                            duration: Double(video?.lengthSeconds ?? 0),
-                            onSeek: { time in
-                                player?.seek(to: CMTime(seconds: time, preferredTimescale: 600))
-                            }
-                        )
-                    }
-                    .padding(.horizontal)
-                    .padding(.vertical, 4)
+                    chaptersTimeline(axis: .horizontal)
+                        .padding(.horizontal)
+                        .padding(.vertical, 4)
                 }
                 Divider().padding(.vertical, 8)
                 commentsSection
                 relatedWrapper
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var sidebarRail: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if !chapters.isEmpty {
+                    Text("Chapters").font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 6)
+                    chaptersTimeline(axis: .vertical)
+                        .padding(.horizontal, 8)
+                        .frame(minHeight: 44, maxHeight: 260)
+                }
+                if let rec = video?.recommendedVideos, !rec.isEmpty {
+                    if !chapters.isEmpty { Divider().padding(.vertical, 12).padding(.horizontal, 14) }
+                    relatedSection(rec)
+                }
+            }
+        }
+    }
+
+    private func chaptersTimeline(axis: Axis) -> some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            VideoChaptersView(
+                chapters: chapters,
+                currentChapter: currentChapter,
+                onSeek: { time in
+                    player?.seek(to: CMTime(seconds: time, preferredTimescale: 600))
+                },
+                axis: axis
+            )
         }
     }
 
@@ -387,11 +446,7 @@ struct VideoView: View {
                         .padding(.horizontal).padding(.top, 6)
                 }
 
-                // Actions
-                actionsRow.padding(.top, 10)
-
-                // Playback controls
-                playbackControlsRow.padding(.top, 8)
+                controlsRow.padding(.top, 10)
 
                 // Description
                 if !video.description.isEmpty {
@@ -470,33 +525,123 @@ struct VideoView: View {
             ?? FileManager.default.temporaryDirectory
     }
 
-    private var actionsRow: some View {
-        HStack(spacing: 10) {
+    private var controlsRow: some View {
+        HStack(spacing: 8) {
+            Menu {
+                ForEach(speeds, id: \.self) { s in
+                    Button {
+                        playbackRate = s
+                    } label: {
+                        if s == playbackRate {
+                            Label(speedLabel(s), systemImage: "checkmark")
+                        } else {
+                            Text(speedLabel(s))
+                        }
+                    }
+                }
+            } label: {
+                Label(speedLabel(playbackRate), systemImage: "speedometer")
+            }
+            .disabled(player == nil)
+
+            Button {
+                AppSettings.shared.captionsEnabled.toggle()
+                if AppSettings.shared.captionsEnabled {
+                    Task { await reloadCaptions() }
+                } else {
+                    captionCues = []
+                }
+            } label: {
+                Image(systemName: AppSettings.shared.captionsEnabled ? "captions.bubble.fill" : "captions.bubble")
+            }
+            .tint(AppSettings.shared.captionsEnabled ? Color.accentColor : nil)
+            .help(AppSettings.shared.captionsEnabled ? "Captions: on" : "Captions: off")
+
+            moreMenu
+
+            Spacer()
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .padding(.horizontal)
+    }
+
+    private var moreMenu: some View {
+        Menu {
             if let youtubeURL {
                 ShareLink(item: youtubeURL) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
-                .buttonStyle(.bordered).controlSize(.small)
             }
-
-            downloadButton
-
+            downloadMenuItem
             if let youtubeURL {
                 Button {
                     NSWorkspace.shared.open(youtubeURL)
                 } label: {
                     Label("Open in Browser", systemImage: "safari")
                 }
-                .buttonStyle(.bordered).controlSize(.small)
             }
 
-            Spacer()
+            Divider()
+
+            Toggle(isOn: Binding(get: { isLooping }, set: { isLooping = $0; applyLoop() })) {
+                Label("Loop", systemImage: "repeat")
+            }
+
+            Menu {
+                ForEach(YtDlpBridge.qualityFormats, id: \.id) { q in
+                    Button {
+                        Task { await switchQuality(to: q.id) }
+                    } label: {
+                        if q.id == selectedQuality {
+                            Label(q.label, systemImage: "checkmark")
+                        } else {
+                            Text(q.label)
+                        }
+                    }
+                }
+            } label: {
+                Label("Quality", systemImage: "slider.horizontal.3")
+            }
+            .disabled(player == nil)
+
+            Toggle(isOn: Binding(
+                get: { videoGravity == .resizeAspectFill },
+                set: { videoGravity = $0 ? .resizeAspectFill : .resizeAspect }
+            )) {
+                Label("Fill Screen", systemImage: "rectangle.arrowtriangle.2.outward")
+            }
+
+            Toggle(isOn: $showStats) {
+                Label("Playback Stats", systemImage: "chart.bar")
+            }
+
+            Divider()
+
+            Menu {
+                Button("Off") { cancelSleepTimer() }
+                Button("15 minutes") { startSleepTimer(after: 15 * 60) }
+                Button("30 minutes") { startSleepTimer(after: 30 * 60) }
+                Button("60 minutes") { startSleepTimer(after: 60 * 60) }
+                if let dur = video?.lengthSeconds {
+                    Button("End of video") {
+                        let rest = Int(Double(dur) - (player?.currentTime().seconds ?? 0))
+                        if rest > 0 { startSleepTimer(after: rest) }
+                    }
+                }
+            } label: {
+                Label(
+                    sleepTimerRemaining.map { "Sleep timer (\(formatDuration($0)))" } ?? "Sleep Timer",
+                    systemImage: "timer"
+                )
+            }
+        } label: {
+            Label("More", systemImage: "ellipsis.circle")
         }
-        .padding(.horizontal)
     }
 
     @ViewBuilder
-    private var downloadButton: some View {
+    private var downloadMenuItem: some View {
         switch downloadState {
         case .idle:
             Button {
@@ -504,29 +649,20 @@ struct VideoView: View {
             } label: {
                 Label("Download", systemImage: "arrow.down.circle")
             }
-            .buttonStyle(.bordered).controlSize(.small)
         case .downloading:
-            Button {} label: {
-                Label("Downloading…", systemImage: "arrow.down.circle")
-            }
-            .buttonStyle(.bordered).controlSize(.small)
-            .disabled(true)
+            Label("Downloading…", systemImage: "arrow.down.circle")
         case .done(let fileURL):
             Button {
                 NSWorkspace.shared.activateFileViewerSelecting([fileURL])
             } label: {
                 Label("Show in Finder", systemImage: "checkmark.circle.fill")
             }
-            .buttonStyle(.bordered).controlSize(.small)
-            .tint(.green)
-        case .failed(let message):
+        case .failed:
             Button {
                 Task { await startDownload() }
             } label: {
                 Label("Retry Download", systemImage: "exclamationmark.circle")
             }
-            .buttonStyle(.bordered).controlSize(.small)
-            .help(message)
         }
     }
 
@@ -542,112 +678,6 @@ struct VideoView: View {
         } catch {
             downloadState = .failed(error.localizedDescription)
         }
-    }
-
-    private var playbackControlsRow: some View {
-        HStack(spacing: 0) {
-            Image(systemName: "speedometer")
-                .font(.caption2).foregroundStyle(.secondary).padding(.leading)
-            Picker("Speed", selection: $playbackRate) {
-                ForEach(speeds, id: \.self) { s in Text(speedLabel(s)).tag(s) }
-            }
-            .pickerStyle(.menu).labelsHidden().frame(width: 100).disabled(player == nil)
-
-            Divider().frame(height: 14).padding(.horizontal, 8)
-
-            Button {
-                isLooping.toggle()
-                applyLoop()
-            } label: {
-                Label("Loop", systemImage: isLooping ? "repeat.1" : "repeat")
-                    .font(.caption)
-                    .foregroundStyle(isLooping ? Color.accentColor : .secondary)
-            }
-            .buttonStyle(.plain)
-            .help(isLooping ? "Loop: on" : "Loop: off")
-
-            Divider().frame(height: 14).padding(.horizontal, 8)
-
-            Picker("Quality", selection: $selectedQuality) {
-                ForEach(YtDlpBridge.qualityFormats, id: \.id) { q in
-                    Text(q.label).tag(q.id)
-                }
-            }
-            .pickerStyle(.menu).labelsHidden().frame(width: 100)
-            .disabled(player == nil)
-            .onChange(of: selectedQuality) { newQuality in
-                guard !newQuality.isEmpty else { return }
-                Task { await switchQuality(to: newQuality) }
-            }
-
-            Divider().frame(height: 14).padding(.horizontal, 8)
-
-            Button {
-                videoGravity = videoGravity == .resizeAspect ? .resizeAspectFill : .resizeAspect
-            } label: {
-                Label("Fill", systemImage: videoGravity == .resizeAspect ? "rectangle.arrowtriangle.2.outward" : "rectangle.arrowtriangle.2.inward")
-                    .font(.caption)
-                    .foregroundStyle(videoGravity == .resizeAspect ? .secondary : Color.accentColor)
-            }
-            .buttonStyle(.plain)
-            .help(videoGravity == .resizeAspect ? "Fill screen" : "Fit to screen")
-
-            Divider().frame(height: 14).padding(.horizontal, 8)
-
-            Button {
-                AppSettings.shared.captionsEnabled.toggle()
-                if AppSettings.shared.captionsEnabled {
-                    Task { await reloadCaptions() }
-                } else {
-                    captionCues = []
-                }
-            } label: {
-                Label("Captions", systemImage: AppSettings.shared.captionsEnabled ? "captions.bubble.fill" : "captions.bubble")
-                    .font(.caption)
-                    .foregroundStyle(AppSettings.shared.captionsEnabled ? Color.accentColor : .secondary)
-            }
-            .buttonStyle(.plain)
-            .help(AppSettings.shared.captionsEnabled ? "Captions: on" : "Captions: off")
-
-            Divider().frame(height: 14).padding(.horizontal, 8)
-
-            Button {
-                showStats.toggle()
-            } label: {
-                Label("Stats", systemImage: "chart.bar")
-                    .font(.caption)
-                    .foregroundStyle(showStats ? Color.accentColor : .secondary)
-            }
-            .buttonStyle(.plain)
-            .help("Show playback stats")
-
-            Divider().frame(height: 14).padding(.horizontal, 8)
-
-            Menu {
-                Button("Off") { cancelSleepTimer() }
-                Button("15 minutes") { startSleepTimer(after: 15 * 60) }
-                Button("30 minutes") { startSleepTimer(after: 30 * 60) }
-                Button("60 minutes") { startSleepTimer(after: 60 * 60) }
-                if let dur = video?.lengthSeconds {
-                    Button("End of video") {
-                        let rest = Int(Double(dur) - (player?.currentTime().seconds ?? 0))
-                        if rest > 0 { startSleepTimer(after: rest) }
-                    }
-                }
-            } label: {
-                Label(
-                    sleepTimerRemaining.map { "Sleep \(formatDuration($0))" } ?? "Sleep",
-                    systemImage: "timer"
-                )
-                .font(.caption)
-                .foregroundStyle(sleepTimerRemaining != nil ? Color.accentColor : .secondary)
-            }
-            .buttonStyle(.plain)
-
-            Spacer()
-        }
-        .padding(.vertical, 8)
-        .background(.secondary.opacity(0.06))
     }
 
     // MARK: - Related
