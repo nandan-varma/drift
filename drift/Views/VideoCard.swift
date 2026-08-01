@@ -21,15 +21,15 @@ struct VideoCard: View {
         AsyncImage(url: video.cardThumbnailURL) { phase in
             switch phase {
             case .success(let img):
-                img.resizable().aspectRatio(16/9, contentMode: .fill)
+                img.resizable().aspectRatio(16 / 9, contentMode: .fill)
             default:
                 Rectangle().fill(.secondary.opacity(0.12))
                     .overlay { Image(systemName: "photo").foregroundStyle(.tertiary) }
-                    .aspectRatio(16/9, contentMode: .fit)
+                    .aspectRatio(16 / 9, contentMode: .fit)
             }
         }
         .frame(maxWidth: .infinity)
-        .aspectRatio(16/9, contentMode: .fit)
+        .aspectRatio(16 / 9, contentMode: .fit)
         .clipped()
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(alignment: .bottomTrailing) {

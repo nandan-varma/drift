@@ -8,7 +8,7 @@ struct ContinueWatchingCard: View {
             ZStack(alignment: .bottom) {
                 AsyncImage(url: entry.asVideo.bestThumbnailURL) { phase in
                     if case .success(let img) = phase {
-                        img.resizable().aspectRatio(16/9, contentMode: .fill)
+                        img.resizable().aspectRatio(16 / 9, contentMode: .fill)
                     } else {
                         Rectangle().fill(.secondary.opacity(0.15))
                             .overlay { Image(systemName: "play.rectangle").foregroundStyle(.quaternary) }

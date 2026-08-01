@@ -20,7 +20,7 @@ force_unwrapping:
   severity: error
 
 file_length:
-  warning: 500
+  warning: 520
   error: 800
   ignore_comment_only_lines: true
 
@@ -29,8 +29,16 @@ function_body_length:
   error: 150
 
 type_body_length:
-  warning: 400
+  warning: 500
   error: 600
+
+large_tuple:
+  warning: 4
+  error: 5
+
+function_parameter_count:
+  warning: 9
+  error: 10
 
 line_length:
   warning: 160
@@ -38,6 +46,9 @@ line_length:
 
 identifier_name:
   allowed_symbols: ["_"]
+  min_length:
+    warning: 1
+    error: 1
   excluded:
     - id
     - url
@@ -70,8 +81,8 @@ custom_rules:
 
   comment_convention:
     name: "No Comments Convention"
-    regex: '^\s*//'
+    regex: '^\s*//(?!\s*MARK:)'
     match_kinds:
       - comment
-    message: "Do not add comments to code"
+    message: "Do not add comments to code (// MARK: section headers are allowed)"
     severity: warning

@@ -24,6 +24,10 @@ actor InstanceHealthStore {
         }
     }
 
+    init(seededStats: [String: Stats]) {
+        stats = seededStats
+    }
+
     func order(_ candidates: [String], group: String) -> [String] {
         let now = Date()
         return candidates.enumerated().sorted { lhs, rhs in
@@ -115,7 +119,7 @@ final class InstanceDirectory: @unchecked Sendable {
 
     private init() {
         let cached = UserDefaults.standard.stringArray(forKey: Self.cacheKey)
-        let initial = (cached?.isEmpty == false) ? cached! : Self.seed
+        let initial = cached.flatMap { $0.isEmpty ? nil : $0 } ?? Self.seed
         state = OSAllocatedUnfairLock(initialState: State(current: initial))
     }
 
@@ -156,12 +160,12 @@ final class InstanceDirectory: @unchecked Sendable {
 
     private static let nonClearnetTLDs = ["ygg", "onion", "i2p", "loki"]
 
-    private static func isClearnetReachable(host: String) -> Bool {
+    static func isClearnetReachable(host: String) -> Bool {
         let components = host.lowercased().split(whereSeparator: { $0 == "." || $0 == "-" })
         return !components.contains { nonClearnetTLDs.contains(String($0)) }
     }
 
-    private static func parse(_ data: Data) -> [String] {
+    static func parse(_ data: Data) -> [String] {
         guard let arr = try? JSONSerialization.jsonObject(with: data) as? [[Any]] else { return [] }
         var result: [String] = []
         for pair in arr {

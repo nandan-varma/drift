@@ -92,9 +92,13 @@ struct Comment: Decodable, Identifiable {
         isSponsor = nil; sponsorIconUrl = nil
         content = json["text"] as? String ?? ""
         contentHtml = content
-        if let ts = json["timestamp"] as? Double { published = Int64(ts) }
-        else if let ts = json["timestamp"] as? Int { published = Int64(ts) }
-        else { published = 0 }
+        if let ts = json["timestamp"] as? Double {
+            published = Int64(ts)
+        } else if let ts = json["timestamp"] as? Int {
+            published = Int64(ts)
+        } else {
+            published = 0
+        }
         publishedText = json["_time_text"] as? String ?? ""
         likeCount = json["like_count"] as? Int ?? 0
         creatorHeart = nil; replies = nil

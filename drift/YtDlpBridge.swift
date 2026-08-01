@@ -30,14 +30,18 @@ enum YtDlpBridge {
     private static let defaultPaths = ["/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp"]
 
     static let qualityFormats: [(id: String, label: String, format: String)] = [
-        ("best",  "Best available",  "best[protocol=m3u8_native]/best[ext=mp4]/best"),
-        ("1080p", "1080p",           "best[protocol=m3u8_native]/best[ext=mp4][height<=1080]/best[height<=1080]"),
-        ("720p",  "720p",            "best[protocol=m3u8_native]/best[ext=mp4][height<=720]/best[height<=720]"),
-        ("480p",  "480p",            "best[protocol=m3u8_native]/best[ext=mp4][height<=480]/best[height<=480]"),
-        ("360p",  "360p",            "best[ext=mp4][height<=360]/worst"),
+        ("best", "Best available", "best[protocol=m3u8_native]/best[ext=mp4]/best"),
+        ("1080p", "1080p", "best[protocol=m3u8_native]/best[ext=mp4][height<=1080]/best[height<=1080]"),
+        ("720p", "720p", "best[protocol=m3u8_native]/best[ext=mp4][height<=720]/best[height<=720]"),
+        ("480p", "480p", "best[protocol=m3u8_native]/best[ext=mp4][height<=480]/best[height<=480]"),
+        ("360p", "360p", "best[ext=mp4][height<=360]/worst"),
     ]
 
     nonisolated static func checkInstalled() -> Bool { executablePath != nil }
+
+    nonisolated static func checkInstalledAsync() async -> Bool {
+        await Task.detached { checkInstalled() }.value
+    }
 
     nonisolated static var effectivePath: String? { executablePath }
 
@@ -54,10 +58,12 @@ enum YtDlpBridge {
         process.executableURL = URL(fileURLWithPath: "/usr/bin/which")
         process.arguments = [name]
         process.standardOutput = pipe
+        let accumulator = PipeAccumulator()
+        accumulator.attach(to: pipe.fileHandleForReading)
         do {
             try process.run()
             process.waitUntilExit()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            let data = accumulator.finish(draining: pipe.fileHandleForReading)
             let path = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let path, !path.isEmpty, FileManager.default.fileExists(atPath: path) else { return nil }
             return path
@@ -81,13 +87,6 @@ enum YtDlpBridge {
         let errAccumulator = PipeAccumulator()
         outAccumulator.attach(to: outPipe.fileHandleForReading)
         errAccumulator.attach(to: errPipe.fileHandleForReading)
-
-        // Launch synchronously, before any cancellation handler exists. `onCancel` below can
-        // fire concurrently with (or even before) a task's operation closure runs; if it called
-        // process.terminate() while process.run() hadn't executed yet, Process raises an
-        // uncatchable NSInvalidArgumentException ("task not launched") that crashes the app.
-        // Launching up front guarantees the process is always already running by the time
-        // cancellation can be observed.
         try process.run()
 
         return try await withThrowingTaskGroup(of: (stdout: Data, stderr: Data).self) { group in
@@ -111,7 +110,7 @@ enum YtDlpBridge {
                     throw YtDlpError.timeout
                 }
             }
-            let result = try await group.next()!
+            guard let result = try await group.next() else { throw YtDlpError.timeout }
             group.cancelAll()
             return result
         }
@@ -207,7 +206,7 @@ enum YtDlpBridge {
         let (stdout, stderr) = try await runProcess(
             executable: exec,
             arguments: ["-g", "--no-playlist", "--format", format, "https://www.youtube.com/watch?v=\(videoId)"],
-            timeout: nil
+            timeout: 20
         )
         let raw = String(data: stdout, encoding: .utf8) ?? ""
         let urlString = raw.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n").first ?? ""
@@ -311,8 +310,26 @@ actor YtDlpDumpCache {
     static let shared = YtDlpDumpCache()
 
     private var inFlight: [String: Task<Data, Error>] = [:]
+    private var recent: [String: (data: Data, date: Date)] = [:]
+    private static let recentTTL: TimeInterval = 300
+    private let fetch: (String) async throws -> Data
+
+    init(fetch: @escaping (String) async throws -> Data = YtDlpDumpCache.fetchViaYtDlp) {
+        self.fetch = fetch
+    }
+
+    private static func fetchViaYtDlp(videoId: String) async throws -> Data {
+        try await YtDlpBridge.runYtDlp(arguments: [
+            "--dump-json", "--no-playlist",
+            "--skip-download", "--no-warnings",
+            "https://www.youtube.com/watch?v=\(videoId)"
+        ], timeout: 30)
+    }
 
     func dump(for videoId: String) async throws -> Data {
+        if let hit = recent[videoId], Date().timeIntervalSince(hit.date) < Self.recentTTL {
+            return hit.data
+        }
         if let existing = inFlight[videoId] {
             return try await existing.value
         }
@@ -320,11 +337,7 @@ actor YtDlpDumpCache {
             var lastError: Error = YtDlpBridge.YtDlpError.extractionFailed()
             for attempt in 1...2 {
                 do {
-                    return try await YtDlpBridge.runYtDlp(arguments: [
-                        "--dump-json", "--no-playlist",
-                        "--skip-download", "--no-warnings",
-                        "https://www.youtube.com/watch?v=\(videoId)"
-                    ], timeout: 30)
+                    return try await fetch(videoId)
                 } catch {
                     lastError = error
                     DriftLog.ytdlp.warning("dump attempt \(attempt)/2 failed id=\(videoId): \(error.localizedDescription)")
@@ -333,7 +346,17 @@ actor YtDlpDumpCache {
             throw lastError
         }
         inFlight[videoId] = task
-        defer { inFlight[videoId] = nil }
-        return try await task.value
+        defer {
+            inFlight[videoId] = nil
+            pruneRecent()
+        }
+        let data = try await task.value
+        recent[videoId] = (data, Date())
+        return data
+    }
+
+    private func pruneRecent() {
+        let now = Date()
+        recent = recent.filter { now.timeIntervalSince($0.value.date) < Self.recentTTL }
     }
 }

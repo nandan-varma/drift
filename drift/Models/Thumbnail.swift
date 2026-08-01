@@ -29,9 +29,6 @@ struct Thumbnail: Decodable, Hashable {
         return Double(width) / Double(height) > 2.5
     }
 }
-
-// Invidious instances often embed internal http://host:3000 URLs in JSON responses.
-// Upgrade them to HTTPS and strip the internal port so ATS accepts them.
 func httpsURL(_ s: String) -> URL? {
     guard !s.isEmpty else { return nil }
     guard s.hasPrefix("http://"), var c = URLComponents(string: s) else { return URL(string: s) }

@@ -10,7 +10,7 @@ struct VideoListRow: View {
                 AsyncImage(url: video.hqThumbnailURL) { phase in
                     switch phase {
                     case .success(let img):
-                        img.resizable().aspectRatio(16/9, contentMode: .fill)
+                        img.resizable().aspectRatio(16 / 9, contentMode: .fill)
                     default:
                         Rectangle().fill(.secondary.opacity(0.12))
                             .overlay { Image(systemName: "photo").foregroundStyle(.tertiary) }

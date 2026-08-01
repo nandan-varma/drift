@@ -1,5 +1,5 @@
-import SwiftUI
 import AVKit
+import SwiftUI
 
 final class PlayerController {
     weak var player: AVPlayer?

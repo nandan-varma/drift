@@ -166,17 +166,19 @@ private struct ContentSettingsTab: View {
 
 private let trendingRegions: [(String, String)] = [
     ("US", "🇺🇸 United States"), ("GB", "🇬🇧 United Kingdom"), ("CA", "🇨🇦 Canada"),
-    ("AU", "🇦🇺 Australia"),    ("NZ", "🇳🇿 New Zealand"),    ("IE", "🇮🇪 Ireland"),
-    ("DE", "🇩🇪 Germany"),      ("FR", "🇫🇷 France"),          ("IT", "🇮🇹 Italy"),
-    ("ES", "🇪🇸 Spain"),        ("NL", "🇳🇱 Netherlands"),     ("SE", "🇸🇪 Sweden"),
-    ("NO", "🇳🇴 Norway"),       ("JP", "🇯🇵 Japan"),           ("KR", "🇰🇷 South Korea"),
-    ("IN", "🇮🇳 India"),        ("SG", "🇸🇬 Singapore"),       ("BR", "🇧🇷 Brazil"),
+    ("AU", "🇦🇺 Australia"), ("NZ", "🇳🇿 New Zealand"), ("IE", "🇮🇪 Ireland"),
+    ("DE", "🇩🇪 Germany"), ("FR", "🇫🇷 France"), ("IT", "🇮🇹 Italy"),
+    ("ES", "🇪🇸 Spain"), ("NL", "🇳🇱 Netherlands"), ("SE", "🇸🇪 Sweden"),
+    ("NO", "🇳🇴 Norway"), ("JP", "🇯🇵 Japan"), ("KR", "🇰🇷 South Korea"),
+    ("IN", "🇮🇳 India"), ("SG", "🇸🇬 Singapore"), ("BR", "🇧🇷 Brazil"),
 ]
 
 // MARK: - Playback Tab
 
 private struct PlaybackSettingsTab: View {
     @Bindable private var settings = AppSettings.shared
+    @State private var installState: Bool?
+    @State private var installPath: String?
 
     private let speeds: [Float] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
 
@@ -184,19 +186,24 @@ private struct PlaybackSettingsTab: View {
         Form {
             Section("yt-dlp") {
                 LabeledContent("Status") {
-                    if YtDlpBridge.checkInstalled() {
-                        Label(YtDlpBridge.effectivePath ?? "installed", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green).font(.callout)
-                            .lineLimit(1).truncationMode(.middle)
+                    if let installState {
+                        if installState {
+                            Label(installPath ?? "installed", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green).font(.callout)
+                                .lineLimit(1).truncationMode(.middle)
+                        } else {
+                            Label("Not found", systemImage: "xmark.circle.fill")
+                                .foregroundStyle(.red).font(.callout)
+                        }
                     } else {
-                        Label("Not found", systemImage: "xmark.circle.fill")
-                            .foregroundStyle(.red).font(.callout)
+                        Label("Checking…", systemImage: "magnifyingglass")
+                            .foregroundStyle(.secondary).font(.callout)
                     }
                 }
                 TextField("/opt/homebrew/bin/yt-dlp", text: $settings.ytDlpCustomPath)
                     .textFieldStyle(.roundedBorder)
                     .help("Override yt-dlp path — leave blank for auto-detect")
-                if !YtDlpBridge.checkInstalled() {
+                if installState == false {
                     Text("Install: brew install yt-dlp")
                         .font(.caption).foregroundStyle(.orange)
                 }
@@ -224,7 +231,8 @@ private struct PlaybackSettingsTab: View {
             }
 
             Section("Picture in Picture") {
-                Text("Click the PiP icon in the bottom-right of the video player to start Picture in Picture. The video continues playing while you use other apps.")
+                Text("Click the PiP icon in the bottom-right of the video player to start Picture in Picture. "
+                     + "The video continues playing while you use other apps.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -235,6 +243,16 @@ private struct PlaybackSettingsTab: View {
         }
         .formStyle(.grouped)
         .padding()
+        .task { await refreshInstallState() }
+        .onChange(of: settings.ytDlpCustomPath) {
+            Task { await refreshInstallState() }
+        }
+    }
+
+    private func refreshInstallState() async {
+        let installed = await YtDlpBridge.checkInstalledAsync()
+        installState = installed
+        if installed { installPath = YtDlpBridge.effectivePath }
     }
 }
 
@@ -244,14 +262,14 @@ private struct PrivacySettingsTab: View {
     @Bindable private var settings = AppSettings.shared
 
     private let allCategories: [(id: String, label: String, detail: String)] = [
-        ("sponsor",        "Sponsor",                  "Paid promotions embedded in video"),
-        ("selfpromo",      "Self-promotion",            "Unpaid channel promotion"),
-        ("interaction",    "Interaction reminder",      "Like, subscribe, and bell reminders"),
-        ("intro",          "Intro / animation",         "Intro music or channel animation"),
-        ("outro",          "Outro / credits",           "End-screen cards and credits"),
-        ("preview",        "Preview / recap",           "Previews, recaps, or spoilers"),
-        ("music_offtopic", "Music: non-music section",  "Non-music content in music videos"),
-        ("filler",         "Filler / tangent",          "Off-topic filler content"),
+        ("sponsor", "Sponsor", "Paid promotions embedded in video"),
+        ("selfpromo", "Self-promotion", "Unpaid channel promotion"),
+        ("interaction", "Interaction reminder", "Like, subscribe, and bell reminders"),
+        ("intro", "Intro / animation", "Intro music or channel animation"),
+        ("outro", "Outro / credits", "End-screen cards and credits"),
+        ("preview", "Preview / recap", "Previews, recaps, or spoilers"),
+        ("music_offtopic", "Music: non-music section", "Non-music content in music videos"),
+        ("filler", "Filler / tangent", "Off-topic filler content"),
     ]
 
     var body: some View {
@@ -412,23 +430,23 @@ private struct ShortcutsTab: View {
     private struct Row { let key: String; let action: String }
 
     private let playback: [Row] = [
-        .init(key: "Space",   action: "Play / Pause"),
-        .init(key: "← / →",  action: "Seek backward / forward"),
-        .init(key: "↑ / ↓",  action: "Volume up / down"),
-        .init(key: "M",       action: "Mute / Unmute"),
-        .init(key: "F",       action: "Enter fullscreen"),
-        .init(key: "Escape",  action: "Exit fullscreen"),
-        .init(key: "⌘⇧L",    action: "Copy video link"),
+        .init(key: "Space", action: "Play / Pause"),
+        .init(key: "← / →", action: "Seek backward / forward"),
+        .init(key: "↑ / ↓", action: "Volume up / down"),
+        .init(key: "M", action: "Mute / Unmute"),
+        .init(key: "F", action: "Enter fullscreen"),
+        .init(key: "Escape", action: "Exit fullscreen"),
+        .init(key: "⌘⇧L", action: "Copy video link"),
     ]
 
     private let navigation: [Row] = [
-        .init(key: "⌘R",  action: "Refresh current feed"),
-        .init(key: "⌘[",  action: "Navigate back"),
-        .init(key: "⌘]",  action: "Navigate forward"),
-        .init(key: "⌘F",  action: "Focus search bar"),
-        .init(key: "⌘,",  action: "Open Settings"),
-        .init(key: "⌘W",  action: "Close window"),
-        .init(key: "⌘Q",  action: "Quit drift"),
+        .init(key: "⌘R", action: "Refresh current feed"),
+        .init(key: "⌘[", action: "Navigate back"),
+        .init(key: "⌘]", action: "Navigate forward"),
+        .init(key: "⌘F", action: "Focus search bar"),
+        .init(key: "⌘,", action: "Open Settings"),
+        .init(key: "⌘W", action: "Close window"),
+        .init(key: "⌘Q", action: "Quit drift"),
     ]
 
     var body: some View {
@@ -483,14 +501,15 @@ private struct AboutSettingsTab: View {
             }
 
             Section("Powered by") {
-                LabeledContent("Invidious",    value: "Open-source YouTube front-end API")
-                LabeledContent("yt-dlp",       value: "Video stream extraction")
+                LabeledContent("Invidious", value: "Open-source YouTube front-end API")
+                LabeledContent("yt-dlp", value: "Video stream extraction")
                 LabeledContent("SponsorBlock", value: "Community segment database")
-                LabeledContent("AVKit",        value: "Native macOS playback + PiP")
+                LabeledContent("AVKit", value: "Native macOS playback + PiP")
             }
 
             Section("Privacy") {
-                Text("drift collects no data. All requests go directly to your configured Invidious instance. SponsorBlock requests only send the video ID to sponsor.ajay.app.")
+                Text("drift collects no data. All requests go directly to your configured Invidious instance. "
+                     + "SponsorBlock requests only send the video ID to sponsor.ajay.app.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

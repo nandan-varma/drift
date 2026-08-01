@@ -1,5 +1,5 @@
-import SwiftUI
 import AVKit
+import SwiftUI
 
 struct NativeVideoPlayer: NSViewRepresentable {
     let player: AVPlayer
@@ -36,22 +36,28 @@ struct NativeVideoPlayer: NSViewRepresentable {
             guard !(r is NSTextView || r is NSTextField) else { return event }
             guard let c = controller else { return event }
 
-            guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return event }
+            guard event.modifierFlags.isDisjoint(with: [.command, .option, .control]) else { return event }
+            return Self.handleKey(event.keyCode, modifiers: event.modifierFlags, controller: c) ? nil : event
+        }
 
-            switch event.keyCode {
-            case 49: c.togglePlayPause()
-            case 124 where event.modifierFlags.contains(.shift): c.stepFrame(by: 1)
-            case 123 where event.modifierFlags.contains(.shift): c.stepFrame(by: -1)
-            case 123: c.seek(by: -5)
-            case 124: c.seek(by: 5)
-            case 38:  c.seek(by: -10)
-            case 40:  c.togglePlayPause()
-            case 37:  c.seek(by: 10)
-            case 46:  c.toggleMute()
-            case 3:   c.enterFullScreen()
-            default: return event
-            }
-            return nil
+        private static let keyActions: [(code: UInt16, needsShift: Bool, run: (PlayerController) -> Void)] = [
+            (49, false, { $0.togglePlayPause() }),
+            (123, true, { $0.stepFrame(by: -1) }),
+            (124, true, { $0.stepFrame(by: 1) }),
+            (123, false, { $0.seek(by: -5) }),
+            (124, false, { $0.seek(by: 5) }),
+            (38, false, { $0.seek(by: -10) }),
+            (40, false, { $0.togglePlayPause() }),
+            (37, false, { $0.seek(by: 10) }),
+            (46, false, { $0.toggleMute() }),
+            (3, false, { $0.enterFullScreen() }),
+        ]
+
+        static func handleKey(_ keyCode: UInt16, modifiers: NSEvent.ModifierFlags, controller: PlayerController) -> Bool {
+            let shift = modifiers.contains(.shift)
+            guard let action = keyActions.first(where: { $0.code == keyCode && $0.needsShift == shift }) else { return false }
+            action.run(controller)
+            return true
         }
 
         func updateOverlay(view: AVPlayerView, content: AnyView?) {
@@ -61,12 +67,6 @@ struct NativeVideoPlayer: NSViewRepresentable {
                     hv.frame = view.bounds
                 } else {
                     let hv = NSHostingView(rootView: content)
-                    // Size hv via plain autoresizing rather than Auto Layout constraints: an
-                    // NSHostingView's SwiftUI content (e.g. caption text, whose height varies
-                    // with line count) reports as its intrinsic content size, and pinning it
-                    // with NSLayoutConstraints lets that intrinsic size fight the pins and
-                    // resize the player. autoresizingMask just stretches the frame with the
-                    // superview and never consults the content's intrinsic size.
                     hv.translatesAutoresizingMaskIntoConstraints = true
                     hv.autoresizingMask = [.width, .height]
                     hv.frame = view.bounds

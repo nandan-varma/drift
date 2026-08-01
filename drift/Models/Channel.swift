@@ -116,9 +116,6 @@ struct ChannelDetail: Decodable, Identifiable {
             let h = dict["height"] as? Int ?? 0
             return Thumbnail(quality: dict["id"] as? String ?? "", url: url, width: w, height: h)
         } ?? []
-        // yt-dlp mixes banner crops and the avatar into one flat "thumbnails" list (ids like
-        // "banner_uncropped"/"avatar_uncropped" plus numeric ids). Banners are wide (~6:1);
-        // the avatar is roughly square, so split on id name first, aspect ratio as fallback.
         authorBanners = rawThumbs.filter { $0.isLikelyBanner }.sorted { $0.width > $1.width }
         authorThumbnails = rawThumbs.filter { !$0.isLikelyBanner }.sorted { $0.width > $1.width }
         subCount = json["channel_follower_count"] as? Int ?? 0

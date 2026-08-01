@@ -1,5 +1,5 @@
-import Testing
 import Foundation
+import Testing
 
 @testable import drift
 
@@ -26,7 +26,7 @@ struct VideoModelDecodingTests {
     }
 
     @Test func decodeAdaptiveFormat() throws {
-        let json = """
+        let json = Data("""
         {
             "index": "0",
             "bitrate": "100000",
@@ -46,7 +46,7 @@ struct VideoModelDecodingTests {
             "audioSampleRate": "44100",
             "audioChannels": 2
         }
-        """.data(using: .utf8)!
+        """.utf8)
         let format = try JSONDecoder().decode(AdaptiveFormat.self, from: json)
         #expect(format.url == "https://example.com/video.m3u8")
         #expect(format.itag == "18")
@@ -57,13 +57,13 @@ struct VideoModelDecodingTests {
     }
 
     @Test func decodeAdaptiveFormatMissingOptionalFields() throws {
-        let json = """
+        let json = Data("""
         {
             "url": "https://example.com/video.m3u8",
             "itag": "18",
             "type": "video/mp4"
         }
-        """.data(using: .utf8)!
+        """.utf8)
         let format = try JSONDecoder().decode(AdaptiveFormat.self, from: json)
         #expect(format.url == "https://example.com/video.m3u8")
         #expect(format.itag == "18")
@@ -74,7 +74,7 @@ struct VideoModelDecodingTests {
     }
 
     @Test func decodeVideoObject() throws {
-        let json = """
+        let json = Data("""
         {
             "videoId": "test123",
             "title": "Test Video",
@@ -98,7 +98,7 @@ struct VideoModelDecodingTests {
             "hasCaptions": false,
             "isNew": false
         }
-        """.data(using: .utf8)!
+        """.utf8)
         let video = try JSONDecoder().decode(VideoObject.self, from: json)
         #expect(video.videoId == "test123")
         #expect(video.title == "Test Video")
@@ -108,7 +108,7 @@ struct VideoModelDecodingTests {
     }
 
     @Test func decodeFormatStream() throws {
-        let json = """
+        let json = Data("""
         {
             "url": "https://example.com/video.mp4",
             "itag": "18",
@@ -121,7 +121,7 @@ struct VideoModelDecodingTests {
             "resolution": "640x360",
             "size": "640x360"
         }
-        """.data(using: .utf8)!
+        """.utf8)
         let stream = try JSONDecoder().decode(FormatStream.self, from: json)
         #expect(stream.url == "https://example.com/video.mp4")
         #expect(stream.itag == "18")
@@ -130,7 +130,7 @@ struct VideoModelDecodingTests {
     }
 
     @Test func decodeFormatStreamMissingOptionals() throws {
-        let json = """
+        let json = Data("""
         {
             "url": "https://example.com/video.mp4",
             "itag": "18",
@@ -142,13 +142,13 @@ struct VideoModelDecodingTests {
             "resolution": "640x360",
             "size": "640x360"
         }
-        """.data(using: .utf8)!
+        """.utf8)
         let stream = try JSONDecoder().decode(FormatStream.self, from: json)
         #expect(stream.bitrate == nil)
     }
 
     @Test func decodeSearchResultVideo() throws {
-        let json = """
+        let json = Data("""
         {
             "type": "video",
             "videoId": "abc123",
@@ -173,7 +173,7 @@ struct VideoModelDecodingTests {
             "hasCaptions": false,
             "isNew": false
         }
-        """.data(using: .utf8)!
+        """.utf8)
         let result = try JSONDecoder().decode(SearchResult.self, from: json)
         if case .video(let v) = result {
             #expect(v.videoId == "abc123")
@@ -183,8 +183,48 @@ struct VideoModelDecodingTests {
         }
     }
 
+    @Test func decodeSearchResultUnknownType() throws {
+        let json = Data("""
+        {
+            "type": "new_thing",
+            "id": "x",
+            "title": "Something New"
+        }
+        """.utf8)
+        let result = try JSONDecoder().decode(SearchResult.self, from: json)
+        if case .unknown = result {
+            #expect(true)
+        } else {
+            Issue.record("Expected .unknown case")
+        }
+    }
+
+    @Test func decodeSearchResultShortFallsBackToVideo() throws {
+        let json = Data("""
+        {
+            "type": "short",
+            "videoId": "short1",
+            "title": "A Short",
+            "author": "Author",
+            "authorId": "UCauthor",
+            "authorUrl": "/channel/UCauthor",
+            "videoThumbnails": [],
+            "authorThumbnails": [],
+            "lengthSeconds": 30,
+            "viewCount": 10,
+            "published": 2000000
+        }
+        """.utf8)
+        let result = try JSONDecoder().decode(SearchResult.self, from: json)
+        if case .video(let v) = result {
+            #expect(v.videoId == "short1")
+        } else {
+            Issue.record("Expected .video fallback for short")
+        }
+    }
+
     @Test func decodeChannelObject() throws {
-        let json = """
+        let json = Data("""
         {
             "type": "channel",
             "author": "Test Channel",
@@ -198,7 +238,7 @@ struct VideoModelDecodingTests {
             "description": "A test channel",
             "descriptionHtml": ""
         }
-        """.data(using: .utf8)!
+        """.utf8)
         let channel = try JSONDecoder().decode(ChannelObject.self, from: json)
         #expect(channel.author == "Test Channel")
         #expect(channel.authorId == "UCchannel")

@@ -1,6 +1,8 @@
 import Foundation
 
 final class InvidiousAPIClient: InvidiousAPIProtocol {
+    static let shared = InvidiousAPIClient()
+
     private let session: URLSession
     private let decoder: JSONDecoder
     private let cache = APICache()
@@ -131,12 +133,12 @@ final class InvidiousAPIClient: InvidiousAPIProtocol {
         Int(Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
     }
 
-    private static func looksLikeJSON(_ data: Data) -> Bool {
+    static func looksLikeJSON(_ data: Data) -> Bool {
         guard let first = data.first(where: { $0 != 0x20 && $0 != 0x09 && $0 != 0x0A && $0 != 0x0D }) else { return false }
         return first == 0x7B || first == 0x5B
     }
 
-    private static func isCancellation(_ error: Error) -> Bool {
+    static func isCancellation(_ error: Error) -> Bool {
         if error is CancellationError { return true }
         if let urlError = error as? URLError, urlError.code == .cancelled { return true }
         return false
@@ -150,7 +152,8 @@ final class InvidiousAPIClient: InvidiousAPIProtocol {
                 throw APIError.timeout
             }
             defer { group.cancelAll() }
-            return try await group.next()!
+            guard let result = try await group.next() else { throw APIError.timeout }
+            return result
         }
     }
 
@@ -187,12 +190,17 @@ final class InvidiousAPIClient: InvidiousAPIProtocol {
         return components.url
     }
 
-    private func cacheKey(for endpoint: APIEndpoint) -> String {
+    func cacheKey(for endpoint: APIEndpoint) -> String {
         let base = endpoint.path
         let items = endpoint.queryItems
         if items.isEmpty { return base }
         let query = items.map { "\($0.name)=\($0.value ?? "")" }.sorted().joined(separator: "&")
         return "\(base)?\(query)"
+    }
+
+    private func cachedData(for endpoint: APIEndpoint) async -> Data? {
+        guard endpoint.defaultTTL > 0 else { return nil }
+        return await cache.get(cacheKey(for: endpoint))
     }
 
     // MARK: - Stats
@@ -238,8 +246,17 @@ final class InvidiousAPIClient: InvidiousAPIProtocol {
     // MARK: - Video
 
     func video(id: String) async throws -> VideoDetail {
+        if let data = await cachedData(for: .video(id: id)),
+           let cached = try? decoder.decode(VideoDetail.self, from: data) {
+            DriftLog.api.debug("video detail cache HIT id=\(id)")
+            return cached
+        }
         let result: VideoDetail? = await withTaskGroup(of: VideoDetail?.self) { group in
-            group.addTask { try? await self.fetch(endpoint: .video(id: id)) }
+            group.addTask {
+                guard let detail = try? await self.fetch(VideoDetail.self, endpoint: .video(id: id)),
+                      !detail.videoId.isEmpty, !detail.title.isEmpty else { return nil }
+                return detail
+            }
             group.addTask { try? await YtDlpBridge.videoDetail(for: id) }
             for await r in group {
                 if let detail = r {
@@ -273,6 +290,11 @@ final class InvidiousAPIClient: InvidiousAPIProtocol {
     // MARK: - Comments
 
     func comments(videoId: String, sortBy: CommentSort = .top, source: CommentSource = .youtube) async throws -> CommentsResponse {
+        if let data = await cachedData(for: .comments(videoId: videoId, sortBy: sortBy.rawValue, continuation: nil, source: source.rawValue)),
+           let cached = try? decoder.decode(CommentsResponse.self, from: data) {
+            DriftLog.api.debug("comments cache HIT id=\(videoId)")
+            return cached
+        }
         let result: CommentsResponse? = await withTaskGroup(of: CommentsResponse?.self) { group in
             group.addTask { try? await self.fetch(endpoint: .comments(videoId: videoId, sortBy: sortBy.rawValue, continuation: nil, source: source.rawValue)) }
             group.addTask { try? await YtDlpBridge.comments(for: videoId) }
@@ -317,8 +339,17 @@ final class InvidiousAPIClient: InvidiousAPIProtocol {
     // MARK: - Channel
 
     func channel(id: String) async throws -> ChannelDetail {
+        if let data = await cachedData(for: .channel(id: id)),
+           let cached = try? decoder.decode(ChannelDetail.self, from: data) {
+            DriftLog.api.debug("channel detail cache HIT id=\(id)")
+            return cached
+        }
         let result: ChannelDetail? = await withTaskGroup(of: ChannelDetail?.self) { group in
-            group.addTask { try? await self.fetch(endpoint: .channel(id: id)) }
+            group.addTask {
+                guard let detail = try? await self.fetch(ChannelDetail.self, endpoint: .channel(id: id)),
+                      !detail.authorId.isEmpty, !detail.author.isEmpty else { return nil }
+                return detail
+            }
             group.addTask { try? await YtDlpBridge.channelDetail(for: id) }
             for await r in group {
                 if let detail = r {

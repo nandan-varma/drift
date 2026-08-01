@@ -20,7 +20,17 @@ brew install yt-dlp
 ```bash
 # Run tests
 xcodebuild -project drift.xcodeproj -scheme drift -configuration Debug test
+
+# Run a single test (Swift Testing, not XCTest — note the required parentheses/quoting)
+xcodebuild -project drift.xcodeproj -scheme drift -configuration Debug test \
+  -only-testing:"driftTests/AppSettingsTests/requestTimeoutRoundTrips()"
+
+# Run a single suite
+xcodebuild -project drift.xcodeproj -scheme drift -configuration Debug test \
+  -only-testing:driftTests/AppSettingsTests
 ```
+
+Tests use **Swift Testing** (`@Test`, `#expect`), not XCTest — follow that convention (`import Testing`, `struct` test types) rather than `XCTestCase`/`XCTAssert` when adding new test files.
 
 **Linter:** SwiftLint is configured via `.swiftlint.yml`. Run with:
 ```bash
@@ -39,7 +49,8 @@ macOS-only SwiftUI app. Zero third-party Swift packages. Targets macOS 26.5, Swi
 1. Views read from `@Environment(\.apiClient)` (`InvidiousAPIProtocol`) for remote data and `@Environment(SubscriptionStore.self)` / `@Environment(WatchStore.self)` for local state.
 2. `InvidiousAPIClient.fetchData(endpoint:)` ranks candidate instances via `InstanceHealthStore` (per-instance, per-endpoint-group circuit breaker), races the top tier concurrently via `withThrowingTaskGroup`, and falls back to the remaining candidates only if that tier fully fails. `fetch<T>` layers cache + decode on top; `fetchRaw` returns bare `Data`. The actor-based `APICache` sits in front (in-memory + disk, TTL per endpoint).
 3. Video streams come from `YtDlpBridge.streamURL(for:)` (subprocess) with HLS/Invidious direct URL as fallback.
-4. `AppSettings.shared` is a singleton `@Observable` class that reads/writes directly to `UserDefaults` via `didSet`. It's intentionally a singleton so `InvidiousAPIClient` and `YtDlpBridge` (both static/not in the SwiftUI env) can read it without environment plumbing.
+4. `AppSettings.shared` is a singleton `@Observable` class that persists to `UserDefaults` on every write. It's intentionally a singleton so `InvidiousAPIClient` and `YtDlpBridge` (both static/not in the SwiftUI env) can read it without environment plumbing. Because it's read from background contexts (`YtDlpBridge`'s `nonisolated` subprocess helpers, `InvidiousAPIClient.instances`, `SponsorBlock`, `CaptionLoader`) as well as written from MainActor SwiftUI bindings, storage is an `OSAllocatedUnfairLock`-guarded struct rather than plain stored properties — each public property is a computed `get`/`set` pair that locks around the shared storage and manually calls `access(keyPath:)`/`withMutation(keyPath:)` so `@Observable` tracking still fires. Follow this pattern (not plain `@Observable var ... { didSet }`) for any new setting.
+5. `InvidiousAPIClient.shared` is the one instance the app uses (wired up in `driftApp.swift` and as the `\.apiClient` environment key's default). Don't construct a second `InvidiousAPIClient()` — it would spin up its own `APICache`/`InstanceDirectory` state disconnected from the shared one.
 
 **Key patterns:**
 
@@ -125,9 +136,15 @@ Chapters come from `YtDlpBridge.chapters(for:)`, **not** the Invidious API, shar
 
 `VideoDetail.storyboards: [Storyboard]` is populated from the Invidious API video response (not available from yt-dlp — the fallback `VideoDetail.init(from json:)` leaves it empty). On scrubber hover, `VideoView` shows `StoryboardThumbnailView(storyboards:time:videoDuration:)`. `Storyboard.framePosition(at:)` computes the (sheet, row, col) for a given playback time; `Storyboard.sheetURL(index:)` resolves the sprite-sheet URL by substituting `$M` in `templateUrl`.
 
+## Download & Now Playing Integration
+
+`DownloadEngine.start(videoId:formatId:)` (in `Models/DownloadEngine.swift`) is a thin wrapper over `YtDlpBridge.downloadVideo(videoId:formatId:destinationDirectory:)`, saving to `.downloadsDirectory` (falling back to the temp directory). `DownloadState` (`idle`/`downloading`/`done(URL)`/`failed(String)`) drives the download UI in `VideoView`/`MetaSectionView`.
+
+`MediaCenter` (in `Views/MediaCenterBridge.swift`) bridges playback to macOS's Now Playing widget and media keys: `updateNowPlaying(video:player:)` sets `MPNowPlayingInfoCenter` metadata (fetching artwork async, then re-checking the title still matches before applying it — avoids a slow artwork fetch clobbering a newer video's info), and `setupRemoteCommands(controller:)`/`clearRemoteCommands()` wire/unwire `MPRemoteCommandCenter` targets to a `PlayerController` (see AVPlayer Observer Rules above — these must be paired with `cleanup()`).
+
 ## SwiftLint Conventions
 
-`.swiftlint.yml` enforces a **zero-comments policy** repo-wide: the `comment_convention` custom rule flags any `//` comment (including `///` doc comments and `// MARK:`), and `--strict` treats it as an error. Don't add explanatory comments, including to new code — if something needs explaining, make the code itself clearer instead. (Existing `// MARK:` section headers predate this rule and are left alone; don't add new ones.)
+`.swiftlint.yml` enforces a **zero-comments policy** repo-wide: the `comment_convention` custom rule flags any `//` comment (including `///` doc comments), and `--strict` treats it as an error. `// MARK:` section headers are explicitly exempted (existing ones and new ones both fine) — everything else, don't add explanatory comments, including to new code; if something needs explaining, make the code itself clearer instead.
 
 Also enforced: no force-unwrapping/force-cast/force-try anywhere (`force_unwrapping`, `force_cast`, `force_try`, plus the custom `no_force_optionals` regex rule) — use `guard let`/`??` fallbacks instead, even for values that "can't actually be nil."
 

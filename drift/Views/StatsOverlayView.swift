@@ -1,5 +1,5 @@
-import SwiftUI
 import AVKit
+import SwiftUI
 
 struct StatsOverlayView: View {
     let player: AVPlayer

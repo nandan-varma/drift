@@ -44,12 +44,6 @@ enum VTTParser {
             }
 
             if inCue {
-                // Strip all inline VTT markup before decoding entities: styling/class/voice tags
-                // (<b>, <c.className>, <v Speaker>) and, notably, the per-word karaoke-style
-                // timestamp tags auto-generated captions embed mid-cue (e.g. <00:22:24.720>),
-                // which don't start with a letter and were previously left behind as visible text.
-                // Decoding entities afterward keeps an escaped &lt;/&gt; in real caption text from
-                // turning into a literal angle bracket that then gets mistaken for a tag.
                 currentText.append(trimmed
                     .replacingOccurrences(of: #"<[^>]*>"#, with: "", options: .regularExpression)
                     .replacingOccurrences(of: "&amp;", with: "&")

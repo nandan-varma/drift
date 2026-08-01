@@ -66,7 +66,7 @@ struct DriftLogChannel {
     func error(_ message: String) { emit(message, level: .error) }
 
     private func emit(_ message: String, level: OSLogType) {
-        logger.log(level: level, "\(message, privacy: .public)")
+        logger.log(level: level, "\(message, privacy: .private)")
         Task { await FileLogSink.shared.write(category: category, level: level, message: message) }
     }
 }

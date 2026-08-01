@@ -1,5 +1,5 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 
 // MARK: - Feed view
 
@@ -15,14 +15,13 @@ struct FeedView: View {
     @State private var page = 1
     @State private var hasMore = true
     @State private var viewMode: ViewMode = AppSettings.shared.defaultViewMode == "list" ? .list : .grid
-
-    // Trending category (persists via AppSettings)
+    // MARK: - Trending category
     @State private var trendingType = AppSettings.shared.trendingType
-
-    // Search filters (session state; defaults from AppSettings)
+    // MARK: - Search filters
     @State private var searchSort = AppSettings.shared.searchSortBy
     @State private var searchDuration = AppSettings.shared.searchDurationFilter
     @State private var searchDate = AppSettings.shared.searchDateFilter
+    @State private var filterChangeTask: Task<Void, Never>?
 
     private static let subFeedCache = NSCache<NSString, NSArray>()
 
@@ -135,20 +134,25 @@ struct FeedView: View {
         .onChange(of: trendingType) {
             AppSettings.shared.trendingType = trendingType
             guard case .trending = mode else { return }
-            Task { await loadInitial() }
+            reloadForFilterChange()
         }
         .onChange(of: searchSort) {
             guard case .search = mode else { return }
-            Task { await loadInitial() }
+            reloadForFilterChange()
         }
         .onChange(of: searchDuration) {
             guard case .search = mode else { return }
-            Task { await loadInitial() }
+            reloadForFilterChange()
         }
         .onChange(of: searchDate) {
             guard case .search = mode else { return }
-            Task { await loadInitial() }
+            reloadForFilterChange()
         }
+    }
+
+    private func reloadForFilterChange() {
+        filterChangeTask?.cancel()
+        filterChangeTask = Task { await loadInitial() }
     }
 
     // MARK: - Toolbar
@@ -247,10 +251,9 @@ struct FeedView: View {
     @ViewBuilder
     private var videoItems: some View {
         ForEach(displayVideos) { video in
-            NavigationLink(value: NavDestination.video(
-                id: video.videoId,
-                preview: VideoPreview(title: video.title, author: video.author, authorId: video.authorId)
-            )) {
+            NavigationLink(
+                value: NavDestination.video(id: video.videoId, preview: VideoPreview(title: video.title, author: video.author, authorId: video.authorId))
+            ) {
                 if viewMode == .grid {
                     VideoCard(video: video)
                 } else {
@@ -260,7 +263,6 @@ struct FeedView: View {
             .buttonStyle(.plain)
             .contextMenu { videoContextMenu(for: video) }
         }
-
         if hasMore && !isLocalMode {
             ProgressView()
                 .frame(maxWidth: .infinity)
@@ -340,53 +342,37 @@ struct FeedView: View {
     @ViewBuilder
     private var emptyState: some View {
         switch mode {
-        case .popular:
-            VStack(spacing: 16) {
-                Image(systemName: "flame").font(.system(size: 48)).foregroundStyle(.secondary)
-                Text("Popular unavailable").font(.title3.weight(.semibold))
-                Text("This Invidious instance doesn't support the popular feed. Try a different instance in Settings.")
-                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 320)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .subscriptions:
-            VStack(spacing: 16) {
-                Image(systemName: "person.2.slash").font(.system(size: 48)).foregroundStyle(.secondary)
-                Text("No subscriptions yet").font(.title3.weight(.semibold))
-                Text("Browse channels and subscribe to see their latest videos here.")
-                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 320)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .search(let q):
-            VStack(spacing: 16) {
-                Image(systemName: "magnifyingglass").font(.system(size: 48)).foregroundStyle(.secondary)
-                Text("No results for \"\(q)\"").font(.title3.weight(.semibold))
-                Text("Try a different search term or clear filters.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            emptyPlaceholder(icon: "magnifyingglass", title: "No results for \"\(q)\"",
+                             detail: "Try a different search term or clear filters.")
+        case .popular:
+            emptyPlaceholder(icon: "flame", title: "Popular unavailable",
+                             detail: "This Invidious instance doesn't support the popular feed. Try a different instance in Settings.")
+        case .subscriptions:
+            emptyPlaceholder(icon: "person.2.slash", title: "No subscriptions yet",
+                             detail: "Browse channels and subscribe to see their latest videos here.")
         case .history:
-            VStack(spacing: 16) {
-                Image(systemName: "clock.arrow.circlepath").font(.system(size: 48)).foregroundStyle(.secondary)
-                Text("No watch history").font(.title3.weight(.semibold))
-                Text("Videos you watch will appear here.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            emptyPlaceholder(icon: "clock.arrow.circlepath", title: "No watch history",
+                             detail: "Videos you watch will appear here.")
         case .watchLater:
-            VStack(spacing: 16) {
-                Image(systemName: "bookmark").font(.system(size: 48)).foregroundStyle(.secondary)
-                Text("Watch Later is empty").font(.title3.weight(.semibold))
-                Text("Right-click any video to add it to Watch Later.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            emptyPlaceholder(icon: "bookmark", title: "Watch Later is empty",
+                             detail: "Right-click any video to add it to Watch Later.")
         default:
-            VStack(spacing: 16) {
-                Image(systemName: "house").font(.system(size: 48)).foregroundStyle(.secondary)
-                Text("Nothing here").font(.title3.weight(.semibold))
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            emptyPlaceholder(icon: "house", title: "Nothing here", detail: "")
         }
+    }
+
+    private func emptyPlaceholder(icon: String, title: String, detail: String) -> some View {
+        VStack(spacing: 16) {
+            Image(systemName: icon).font(.system(size: 48)).foregroundStyle(.secondary)
+            Text(title).font(.title3.weight(.semibold))
+            if !detail.isEmpty {
+                Text(detail)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center).frame(maxWidth: 320)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - Data loading
@@ -397,12 +383,14 @@ struct FeedView: View {
         isLoading = true; defer { isLoading = false }
         do {
             let result = try await fetchPage(1)
+            guard !Task.isCancelled else { return }
             videos = result
             switch mode {
             case .trending, .popular, .subscriptions: hasMore = false
             default: hasMore = !result.isEmpty
             }
         } catch {
+            guard !Task.isCancelled else { return }
             self.error = error.localizedDescription
         }
     }
@@ -413,8 +401,7 @@ struct FeedView: View {
         let next = page + 1
         do {
             let more = try await fetchPage(next)
-            if more.isEmpty { hasMore = false }
-            else { videos += more; page = next }
+            if more.isEmpty { hasMore = false } else { videos += more; page = next }
         } catch { hasMore = false }
     }
 
@@ -426,36 +413,46 @@ struct FeedView: View {
         case .popular:
             return try await api.popular()
         case .search(let query):
-            let sort = SearchSort(rawValue: searchSort) ?? .relevance
-            let dur = searchDuration.isEmpty ? nil : DurationFilter(rawValue: searchDuration)
-            let date = searchDate.isEmpty ? nil : DateFilter(rawValue: searchDate)
-            let results = try await api.search(query: query, page: p, sort: sort,
-                                                duration: dur, date: date,
-                                                type: .all, features: [], region: "US")
-            return results.compactMap {
-                if case .video(let v) = $0 { return v }
-                return nil
-            }
+            return try await searchPage(query: query, page: p)
         case .subscriptions(let ids):
-            guard !ids.isEmpty else { return [] }
-            let cacheKey = ids.joined() as NSString
-            if p == 1, let cached = Self.subFeedCache.object(forKey: cacheKey) as? [VideoObject] {
-                return cached
-            }
-            let result = try await withThrowingTaskGroup(of: [VideoObject].self) { group in
-                for id in ids.prefix(20) {
-                    group.addTask {
-                        (try? await api.channelVideos(id: id, page: 1, sortBy: .newest).videos) ?? []
-                    }
-                }
-                var all: [VideoObject] = []
-                for try await batch in group { all += batch }
-                return all.sorted { $0.published > $1.published }
-            }
-            if p == 1 { Self.subFeedCache.setObject(result as NSArray, forKey: cacheKey) }
-            return result
+            return try await subscriptionFeed(ids: ids, page: p)
         case .history, .watchLater:
             return []
         }
+    }
+
+    private func searchPage(query: String, page: Int) async throws -> [VideoObject] {
+        let sort = SearchSort(rawValue: searchSort) ?? .relevance
+        let dur = searchDuration.isEmpty ? nil : DurationFilter(rawValue: searchDuration)
+        let date = searchDate.isEmpty ? nil : DateFilter(rawValue: searchDate)
+        let results = try await api.search(query: query, page: page, sort: sort,
+                                            duration: dur, date: date,
+                                            type: .all, features: [], region: "US")
+        return results.compactMap {
+            if case .video(let v) = $0 { return v }
+            return nil
+        }
+    }
+
+    private func subscriptionFeed(ids: [String], page: Int) async throws -> [VideoObject] {
+        guard !ids.isEmpty else { return [] }
+        let cacheKey = ids.joined() as NSString
+        if page == 1, let cached = Self.subFeedCache.object(forKey: cacheKey) as? [VideoObject] {
+            return cached
+        }
+        let result = try await withThrowingTaskGroup(of: [VideoObject].self) { group in
+            for id in ids.prefix(20) {
+                group.addTask {
+                    (try? await api.channelVideos(id: id, page: 1, sortBy: .newest).videos) ?? []
+                }
+            }
+            var all: [VideoObject] = []
+            for try await batch in group { all += batch }
+            var seen = Set<String>()
+            let deduped = all.filter { seen.insert($0.videoId).inserted }
+            return deduped.sorted { $0.published > $1.published }
+        }
+        if page == 1 { Self.subFeedCache.setObject(result as NSArray, forKey: cacheKey) }
+        return result
     }
 }

@@ -49,7 +49,11 @@ struct ChannelEntry: Codable, Identifiable {
     }
 
     func toggle(id: String, name: String, thumbnailURL: String = "") {
-        isSubscribed(id) ? unsubscribe(id: id) : subscribe(id: id, name: name, thumbnailURL: thumbnailURL)
+        if isSubscribed(id) {
+            unsubscribe(id: id)
+        } else {
+            subscribe(id: id, name: name, thumbnailURL: thumbnailURL)
+        }
     }
 
     private func save() {

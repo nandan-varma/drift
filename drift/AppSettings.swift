@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 @Observable final class AppSettings {
     static let shared = AppSettings()
@@ -30,129 +31,266 @@ import Foundation
         static let sponsorBlockCategories = ["sponsor", "selfpromo", "interaction", "intro", "outro", "preview"]
     }
 
-    // API
-    var primaryInstance: String = Default.primaryInstance {
-        didSet { UserDefaults.standard.set(primaryInstance, forKey: "primaryInstance") }
-    }
-    var useOnlyPrimary: Bool = Default.useOnlyPrimary {
-        didSet { UserDefaults.standard.set(useOnlyPrimary, forKey: "useOnlyPrimary") }
-    }
-    var requestTimeout: Double = Default.requestTimeout {
-        didSet { UserDefaults.standard.set(requestTimeout, forKey: "requestTimeout") }
-    }
-    var trendingRegion: String = Default.trendingRegion {
-        didSet { UserDefaults.standard.set(trendingRegion, forKey: "trendingRegion") }
-    }
-
-    // Discovery
-    var trendingType: String = Default.trendingType {
-        didSet { UserDefaults.standard.set(trendingType, forKey: "trendingType") }
-    }
-    var showPopularFeed: Bool = Default.showPopularFeed {
-        didSet { UserDefaults.standard.set(showPopularFeed, forKey: "showPopularFeed") }
-    }
-
-    // Search defaults
-    var searchSortBy: String = Default.searchSortBy {
-        didSet { UserDefaults.standard.set(searchSortBy, forKey: "searchSortBy") }
-    }
-    var searchDurationFilter: String = Default.searchDurationFilter {
-        didSet { UserDefaults.standard.set(searchDurationFilter, forKey: "searchDurationFilter") }
-    }
-    var searchDateFilter: String = Default.searchDateFilter {
-        didSet { UserDefaults.standard.set(searchDateFilter, forKey: "searchDateFilter") }
+    private struct Storage {
+        var primaryInstance = Default.primaryInstance
+        var useOnlyPrimary = Default.useOnlyPrimary
+        var requestTimeout = Default.requestTimeout
+        var trendingRegion = Default.trendingRegion
+        var trendingType = Default.trendingType
+        var showPopularFeed = Default.showPopularFeed
+        var searchSortBy = Default.searchSortBy
+        var searchDurationFilter = Default.searchDurationFilter
+        var searchDateFilter = Default.searchDateFilter
+        var ytDlpCustomPath = Default.ytDlpCustomPath
+        var preferredQuality = Default.preferredQuality
+        var defaultPlaybackSpeed = Default.defaultPlaybackSpeed
+        var loopVideos = Default.loopVideos
+        var autoPlay = Default.autoPlay
+        var resumePlayback = Default.resumePlayback
+        var maxHistoryCount = Default.maxHistoryCount
+        var defaultViewMode = Default.defaultViewMode
+        var continueWatchingEnabled = Default.continueWatchingEnabled
+        var continueWatchingMinPct = Default.continueWatchingMinPct
+        var continueWatchingMaxPct = Default.continueWatchingMaxPct
+        var captionsEnabled = Default.captionsEnabled
+        var captionLanguage = Default.captionLanguage
+        var sponsorBlockEnabled = Default.sponsorBlockEnabled
+        var sponsorBlockCategories = Default.sponsorBlockCategories
     }
 
-    // Playback
-    var ytDlpCustomPath: String = Default.ytDlpCustomPath {
-        didSet { UserDefaults.standard.set(ytDlpCustomPath, forKey: "ytDlpCustomPath") }
+    private let state: OSAllocatedUnfairLock<Storage>
+
+    // MARK: - API
+    var primaryInstance: String {
+        get { access(keyPath: \.primaryInstance); return state.withLock { $0.primaryInstance } }
+        set {
+            withMutation(keyPath: \.primaryInstance) { state.withLock { $0.primaryInstance = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "primaryInstance")
+        }
     }
-    var preferredQuality: String = Default.preferredQuality {
-        didSet { UserDefaults.standard.set(preferredQuality, forKey: "preferredQuality") }
+    var useOnlyPrimary: Bool {
+        get { access(keyPath: \.useOnlyPrimary); return state.withLock { $0.useOnlyPrimary } }
+        set {
+            withMutation(keyPath: \.useOnlyPrimary) { state.withLock { $0.useOnlyPrimary = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "useOnlyPrimary")
+        }
     }
-    var defaultPlaybackSpeed: Float = Default.defaultPlaybackSpeed {
-        didSet { UserDefaults.standard.set(defaultPlaybackSpeed, forKey: "defaultPlaybackSpeed") }
+    var requestTimeout: Double {
+        get { access(keyPath: \.requestTimeout); return state.withLock { $0.requestTimeout } }
+        set {
+            withMutation(keyPath: \.requestTimeout) { state.withLock { $0.requestTimeout = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "requestTimeout")
+        }
     }
-    var loopVideos: Bool = Default.loopVideos {
-        didSet { UserDefaults.standard.set(loopVideos, forKey: "loopVideos") }
+    var trendingRegion: String {
+        get { access(keyPath: \.trendingRegion); return state.withLock { $0.trendingRegion } }
+        set {
+            withMutation(keyPath: \.trendingRegion) { state.withLock { $0.trendingRegion = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "trendingRegion")
+        }
     }
-    var autoPlay: Bool = Default.autoPlay {
-        didSet { UserDefaults.standard.set(autoPlay, forKey: "autoPlay") }
+    // MARK: - Discovery
+    var trendingType: String {
+        get { access(keyPath: \.trendingType); return state.withLock { $0.trendingType } }
+        set {
+            withMutation(keyPath: \.trendingType) { state.withLock { $0.trendingType = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "trendingType")
+        }
     }
-    var resumePlayback: Bool = Default.resumePlayback {
-        didSet { UserDefaults.standard.set(resumePlayback, forKey: "resumePlayback") }
+    var showPopularFeed: Bool {
+        get { access(keyPath: \.showPopularFeed); return state.withLock { $0.showPopularFeed } }
+        set {
+            withMutation(keyPath: \.showPopularFeed) { state.withLock { $0.showPopularFeed = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "showPopularFeed")
+        }
+    }
+    // MARK: - Search defaults
+    var searchSortBy: String {
+        get { access(keyPath: \.searchSortBy); return state.withLock { $0.searchSortBy } }
+        set {
+            withMutation(keyPath: \.searchSortBy) { state.withLock { $0.searchSortBy = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "searchSortBy")
+        }
+    }
+    var searchDurationFilter: String {
+        get { access(keyPath: \.searchDurationFilter); return state.withLock { $0.searchDurationFilter } }
+        set {
+            withMutation(keyPath: \.searchDurationFilter) { state.withLock { $0.searchDurationFilter = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "searchDurationFilter")
+        }
+    }
+    var searchDateFilter: String {
+        get { access(keyPath: \.searchDateFilter); return state.withLock { $0.searchDateFilter } }
+        set {
+            withMutation(keyPath: \.searchDateFilter) { state.withLock { $0.searchDateFilter = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "searchDateFilter")
+        }
+    }
+    // MARK: - Playback
+    var ytDlpCustomPath: String {
+        get { access(keyPath: \.ytDlpCustomPath); return state.withLock { $0.ytDlpCustomPath } }
+        set {
+            withMutation(keyPath: \.ytDlpCustomPath) { state.withLock { $0.ytDlpCustomPath = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "ytDlpCustomPath")
+        }
+    }
+    var preferredQuality: String {
+        get { access(keyPath: \.preferredQuality); return state.withLock { $0.preferredQuality } }
+        set {
+            withMutation(keyPath: \.preferredQuality) { state.withLock { $0.preferredQuality = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "preferredQuality")
+        }
+    }
+    var defaultPlaybackSpeed: Float {
+        get { access(keyPath: \.defaultPlaybackSpeed); return state.withLock { $0.defaultPlaybackSpeed } }
+        set {
+            withMutation(keyPath: \.defaultPlaybackSpeed) { state.withLock { $0.defaultPlaybackSpeed = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "defaultPlaybackSpeed")
+        }
+    }
+    var loopVideos: Bool {
+        get { access(keyPath: \.loopVideos); return state.withLock { $0.loopVideos } }
+        set {
+            withMutation(keyPath: \.loopVideos) { state.withLock { $0.loopVideos = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "loopVideos")
+        }
+    }
+    var autoPlay: Bool {
+        get { access(keyPath: \.autoPlay); return state.withLock { $0.autoPlay } }
+        set {
+            withMutation(keyPath: \.autoPlay) { state.withLock { $0.autoPlay = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "autoPlay")
+        }
+    }
+    var resumePlayback: Bool {
+        get { access(keyPath: \.resumePlayback); return state.withLock { $0.resumePlayback } }
+        set {
+            withMutation(keyPath: \.resumePlayback) { state.withLock { $0.resumePlayback = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "resumePlayback")
+        }
+    }
+    // MARK: - Library
+    var maxHistoryCount: Int {
+        get { access(keyPath: \.maxHistoryCount); return state.withLock { $0.maxHistoryCount } }
+        set {
+            withMutation(keyPath: \.maxHistoryCount) { state.withLock { $0.maxHistoryCount = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "maxHistoryCount")
+        }
+    }
+    var defaultViewMode: String {
+        get { access(keyPath: \.defaultViewMode); return state.withLock { $0.defaultViewMode } }
+        set {
+            withMutation(keyPath: \.defaultViewMode) { state.withLock { $0.defaultViewMode = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "defaultViewMode")
+        }
+    }
+    // MARK: - Continue Watching
+    var continueWatchingEnabled: Bool {
+        get { access(keyPath: \.continueWatchingEnabled); return state.withLock { $0.continueWatchingEnabled } }
+        set {
+            withMutation(keyPath: \.continueWatchingEnabled) { state.withLock { $0.continueWatchingEnabled = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "continueWatchingEnabled")
+        }
+    }
+    var continueWatchingMinPct: Double {
+        get { access(keyPath: \.continueWatchingMinPct); return state.withLock { $0.continueWatchingMinPct } }
+        set {
+            withMutation(keyPath: \.continueWatchingMinPct) { state.withLock { $0.continueWatchingMinPct = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "continueWatchingMinPct")
+        }
+    }
+    var continueWatchingMaxPct: Double {
+        get { access(keyPath: \.continueWatchingMaxPct); return state.withLock { $0.continueWatchingMaxPct } }
+        set {
+            withMutation(keyPath: \.continueWatchingMaxPct) { state.withLock { $0.continueWatchingMaxPct = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "continueWatchingMaxPct")
+        }
+    }
+    // MARK: - Captions
+    var captionsEnabled: Bool {
+        get { access(keyPath: \.captionsEnabled); return state.withLock { $0.captionsEnabled } }
+        set {
+            withMutation(keyPath: \.captionsEnabled) { state.withLock { $0.captionsEnabled = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "captionsEnabled")
+        }
+    }
+    var captionLanguage: String {
+        get { access(keyPath: \.captionLanguage); return state.withLock { $0.captionLanguage } }
+        set {
+            withMutation(keyPath: \.captionLanguage) { state.withLock { $0.captionLanguage = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "captionLanguage")
+        }
+    }
+    // MARK: - Privacy / SponsorBlock
+    var sponsorBlockEnabled: Bool {
+        get { access(keyPath: \.sponsorBlockEnabled); return state.withLock { $0.sponsorBlockEnabled } }
+        set {
+            withMutation(keyPath: \.sponsorBlockEnabled) { state.withLock { $0.sponsorBlockEnabled = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "sponsorBlockEnabled")
+        }
+    }
+    var sponsorBlockCategories: [String] {
+        get { access(keyPath: \.sponsorBlockCategories); return state.withLock { $0.sponsorBlockCategories } }
+        set {
+            withMutation(keyPath: \.sponsorBlockCategories) { state.withLock { $0.sponsorBlockCategories = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "sponsorBlockCategories")
+        }
     }
 
-    // Library
-    var maxHistoryCount: Int = Default.maxHistoryCount {
-        didSet { UserDefaults.standard.set(maxHistoryCount, forKey: "maxHistoryCount") }
-    }
-    var defaultViewMode: String = Default.defaultViewMode {
-        didSet { UserDefaults.standard.set(defaultViewMode, forKey: "defaultViewMode") }
-    }
-
-    // Continue Watching
-    var continueWatchingEnabled: Bool = Default.continueWatchingEnabled {
-        didSet { UserDefaults.standard.set(continueWatchingEnabled, forKey: "continueWatchingEnabled") }
-    }
-    var continueWatchingMinPct: Double = Default.continueWatchingMinPct {
-        didSet { UserDefaults.standard.set(continueWatchingMinPct, forKey: "continueWatchingMinPct") }
-    }
-    var continueWatchingMaxPct: Double = Default.continueWatchingMaxPct {
-        didSet { UserDefaults.standard.set(continueWatchingMaxPct, forKey: "continueWatchingMaxPct") }
-    }
-
-    // Captions
-    var captionsEnabled: Bool = Default.captionsEnabled {
-        didSet { UserDefaults.standard.set(captionsEnabled, forKey: "captionsEnabled") }
-    }
-    var captionLanguage: String = Default.captionLanguage {
-        didSet { UserDefaults.standard.set(captionLanguage, forKey: "captionLanguage") }
-    }
-
-    // Privacy / SponsorBlock
-    var sponsorBlockEnabled: Bool = Default.sponsorBlockEnabled {
-        didSet { UserDefaults.standard.set(sponsorBlockEnabled, forKey: "sponsorBlockEnabled") }
-    }
-    var sponsorBlockCategories: [String] = Default.sponsorBlockCategories {
-        didSet { UserDefaults.standard.set(sponsorBlockCategories, forKey: "sponsorBlockCategories") }
-    }
-
-    // ponytail: singleton so InvidiousAPI (static enum) can read without env plumbing
     private init() {
         let d = UserDefaults.standard
-        if let v = d.string(forKey: "primaryInstance") { primaryInstance = v }
-        if d.object(forKey: "useOnlyPrimary") != nil { useOnlyPrimary = d.bool(forKey: "useOnlyPrimary") }
-        let t = d.double(forKey: "requestTimeout"); if t > 0 { requestTimeout = t }
-        if let v = d.string(forKey: "trendingRegion") { trendingRegion = v }
-        if let v = d.string(forKey: "trendingType") { trendingType = v }
-        if d.object(forKey: "showPopularFeed") != nil { showPopularFeed = d.bool(forKey: "showPopularFeed") }
-        if let v = d.string(forKey: "searchSortBy") { searchSortBy = v }
-        if let v = d.string(forKey: "searchDurationFilter") { searchDurationFilter = v }
-        if let v = d.string(forKey: "searchDateFilter") { searchDateFilter = v }
-        if let v = d.string(forKey: "ytDlpCustomPath") { ytDlpCustomPath = v }
-        if let v = d.string(forKey: "preferredQuality") { preferredQuality = v }
-        let spd = d.float(forKey: "defaultPlaybackSpeed"); if spd > 0 { defaultPlaybackSpeed = spd }
-        if d.object(forKey: "loopVideos") != nil { loopVideos = d.bool(forKey: "loopVideos") }
-        if d.object(forKey: "autoPlay") != nil { autoPlay = d.bool(forKey: "autoPlay") }
-        if d.object(forKey: "resumePlayback") != nil { resumePlayback = d.bool(forKey: "resumePlayback") }
-        let cnt = d.integer(forKey: "maxHistoryCount"); if cnt > 0 { maxHistoryCount = cnt }
-        if let vm = d.string(forKey: "defaultViewMode") { defaultViewMode = vm }
-        if d.object(forKey: "continueWatchingEnabled") != nil { continueWatchingEnabled = d.bool(forKey: "continueWatchingEnabled") }
-        let cwMin = d.double(forKey: "continueWatchingMinPct"); if cwMin > 0 { continueWatchingMinPct = cwMin }
-        let cwMax = d.double(forKey: "continueWatchingMaxPct"); if cwMax > 0 { continueWatchingMaxPct = cwMax }
-        if d.object(forKey: "sponsorBlockEnabled") != nil { sponsorBlockEnabled = d.bool(forKey: "sponsorBlockEnabled") }
-        if let cats = d.stringArray(forKey: "sponsorBlockCategories") { sponsorBlockCategories = cats }
-        if d.object(forKey: "captionsEnabled") != nil { captionsEnabled = d.bool(forKey: "captionsEnabled") }
-        if let v = d.string(forKey: "captionLanguage") { captionLanguage = v }
+        var s = Storage()
+        Self.load("primaryInstance", from: d, into: &s.primaryInstance)
+        Self.load("useOnlyPrimary", from: d, into: &s.useOnlyPrimary)
+        Self.loadPositive("requestTimeout", from: d, into: &s.requestTimeout)
+        Self.load("trendingRegion", from: d, into: &s.trendingRegion)
+        Self.load("trendingType", from: d, into: &s.trendingType)
+        Self.load("showPopularFeed", from: d, into: &s.showPopularFeed)
+        Self.load("searchSortBy", from: d, into: &s.searchSortBy)
+        Self.load("searchDurationFilter", from: d, into: &s.searchDurationFilter)
+        Self.load("searchDateFilter", from: d, into: &s.searchDateFilter)
+        Self.load("ytDlpCustomPath", from: d, into: &s.ytDlpCustomPath)
+        Self.load("preferredQuality", from: d, into: &s.preferredQuality)
+        Self.loadPositive("defaultPlaybackSpeed", from: d, into: &s.defaultPlaybackSpeed)
+        Self.load("loopVideos", from: d, into: &s.loopVideos)
+        Self.load("autoPlay", from: d, into: &s.autoPlay)
+        Self.load("resumePlayback", from: d, into: &s.resumePlayback)
+        Self.loadPositive("maxHistoryCount", from: d, into: &s.maxHistoryCount)
+        Self.load("defaultViewMode", from: d, into: &s.defaultViewMode)
+        Self.load("continueWatchingEnabled", from: d, into: &s.continueWatchingEnabled)
+        Self.loadPositive("continueWatchingMinPct", from: d, into: &s.continueWatchingMinPct)
+        Self.loadPositive("continueWatchingMaxPct", from: d, into: &s.continueWatchingMaxPct)
+        Self.load("sponsorBlockEnabled", from: d, into: &s.sponsorBlockEnabled)
+        Self.load("sponsorBlockCategories", from: d, into: &s.sponsorBlockCategories)
+        Self.load("captionsEnabled", from: d, into: &s.captionsEnabled)
+        Self.load("captionLanguage", from: d, into: &s.captionLanguage)
+        state = OSAllocatedUnfairLock(initialState: s)
+    }
+
+    private static func load<T>(_ key: String, from d: UserDefaults, into dst: inout T) {
+        if let v = d.object(forKey: key) as? T { dst = v }
+    }
+
+    private static func loadPositive(_ key: String, from d: UserDefaults, into dst: inout Double) {
+        if let v = d.object(forKey: key) as? Double, v > 0 { dst = v }
+    }
+
+    private static func loadPositive(_ key: String, from d: UserDefaults, into dst: inout Float) {
+        if let v = d.object(forKey: key) as? Float, v > 0 { dst = v }
+    }
+
+    private static func loadPositive(_ key: String, from d: UserDefaults, into dst: inout Int) {
+        if let v = d.object(forKey: key) as? Int, v > 0 { dst = v }
     }
 
     func toggleSponsorCategory(_ id: String) {
-        if sponsorBlockCategories.contains(id) {
-            sponsorBlockCategories.removeAll { $0 == id }
+        var categories = sponsorBlockCategories
+        if categories.contains(id) {
+            categories.removeAll { $0 == id }
         } else {
-            sponsorBlockCategories.append(id)
+            categories.append(id)
         }
+        sponsorBlockCategories = categories
     }
 
     func resetToDefaults() {

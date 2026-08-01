@@ -26,6 +26,7 @@ enum SearchResult: Decodable {
     case channel(ChannelObject)
     case playlist(PlaylistObject)
     case hashtag(HashtagResult)
+    case unknown
 
     enum CodingKeys: String, CodingKey { case type }
 
@@ -43,7 +44,11 @@ enum SearchResult: Decodable {
         case "hashtag":
             self = .hashtag(try HashtagResult(from: decoder))
         default:
-            self = .video(try VideoObject(from: decoder))
+            if let v = try? VideoObject(from: decoder), !v.videoId.isEmpty {
+                self = .video(v)
+            } else {
+                self = .unknown
+            }
         }
     }
 }

@@ -1,5 +1,5 @@
-import Testing
 import Foundation
+import Testing
 
 @testable import drift
 
@@ -8,7 +8,7 @@ struct APICacheTests {
     @Test func setAndGet() async {
         let cache = APICache(maxMemory: 10)
         let key = "test-key"
-        let data = "hello".data(using: .utf8)!
+        let data = Data("hello".utf8)
 
         await cache.set(key, data: data, ttl: 60)
         let retrieved = await cache.get(key)
@@ -18,7 +18,7 @@ struct APICacheTests {
     @Test func expiredEntryReturnsNil() async {
         let cache = APICache(maxMemory: 10)
         let key = "expired-key"
-        let data = "expired".data(using: .utf8)!
+        let data = Data("expired".utf8)
 
         await cache.set(key, data: data, ttl: 0)
         let retrieved = await cache.get(key)
@@ -28,7 +28,7 @@ struct APICacheTests {
     @Test func removeEntry() async {
         let cache = APICache(maxMemory: 10)
         let key = "remove-key"
-        let data = "remove".data(using: .utf8)!
+        let data = Data("remove".utf8)
 
         await cache.set(key, data: data, ttl: 60)
         await cache.remove(key)
@@ -42,7 +42,7 @@ struct APICacheTests {
         let key2 = "key-2"
         let key3 = "key-3"
         let key4 = "key-4"
-        let data = "data".data(using: .utf8)!
+        let data = Data("data".utf8)
 
         await cache.set(key1, data: data, ttl: 60)
         await cache.set(key2, data: data, ttl: 60)
@@ -56,7 +56,7 @@ struct APICacheTests {
     @Test func clearEmptiesCache() async {
         let cache = APICache(maxMemory: 10)
         let key = "clear-key"
-        let data = "clear".data(using: .utf8)!
+        let data = Data("clear".utf8)
 
         await cache.set(key, data: data, ttl: 60)
         await cache.clear()

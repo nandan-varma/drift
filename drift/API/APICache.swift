@@ -14,18 +14,14 @@ actor APICache {
     init(maxMemory: Int = 200) {
         self.maxMemory = maxMemory
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-        self.diskURL = caches?.appendingPathComponent("com.nandanvarma.drift.apicache.json")
-        if diskURL != nil { Task { await loadFromDisk() } }
-    }
-
-    private func loadFromDisk() {
-        guard let url = diskURL,
-              let data = try? Data(contentsOf: url),
-              let entries = try? JSONDecoder().decode([String: Entry].self, from: data)
-        else { return }
-        // Only load entries that haven't expired
-        let now = Date()
-        memory = entries.filter { $0.value.expiry > now }
+        let diskURL = caches?.appendingPathComponent("com.nandanvarma.drift.apicache.json")
+        self.diskURL = diskURL
+        if let diskURL,
+           let data = try? Data(contentsOf: diskURL),
+           let entries = try? JSONDecoder().decode([String: Entry].self, from: data) {
+            let now = Date()
+            memory = entries.filter { $0.value.expiry > now }
+        }
     }
 
     private func saveToDisk() {
@@ -66,9 +62,7 @@ actor APICache {
     private func evictIfNeeded() {
         guard memory.count >= maxMemory else { return }
         let now = Date()
-        // Remove expired entries
         memory = memory.filter { $0.value.expiry > now }
-        // If still over limit, evict soonest-to-expire entries
         if memory.count >= maxMemory {
             let sorted = memory.sorted { $0.value.expiry < $1.value.expiry }
             for key in sorted.prefix(memory.count - maxMemory + 10).map(\.key) {

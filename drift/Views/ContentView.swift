@@ -1,5 +1,5 @@
-import SwiftUI
 import AVKit
+import SwiftUI
 
 // MARK: - Mini player state (singleton, transferred from VideoView on navigate-away)
 
@@ -22,7 +22,7 @@ import AVKit
     func reclaim() -> AVPlayer? {
         guard let p = player else { return nil }
         for obs in timeObservers { p.removeTimeObserver(obs) }
-        for obs in ncObservers   { NotificationCenter.default.removeObserver(obs) }
+        for obs in ncObservers { NotificationCenter.default.removeObserver(obs) }
         player = nil; title = ""; videoId = ""; thumbnailURL = nil
         timeObservers = []; ncObservers = []
         return p
@@ -32,7 +32,7 @@ import AVKit
         if let p = player {
             p.pause()
             for obs in timeObservers { p.removeTimeObserver(obs) }
-            for obs in ncObservers   { NotificationCenter.default.removeObserver(obs) }
+            for obs in ncObservers { NotificationCenter.default.removeObserver(obs) }
         }
         player = nil; title = ""; videoId = ""; thumbnailURL = nil
         timeObservers = []; ncObservers = []
@@ -210,8 +210,7 @@ private struct MiniPlayerBar: View {
         HStack(spacing: 10) {
             if let url = miniPlayer.thumbnailURL {
                 AsyncImage(url: url) { phase in
-                    if case .success(let img) = phase { img.resizable().scaledToFill() }
-                    else { Color.secondary.opacity(0.15) }
+                    if case .success(let img) = phase { img.resizable().scaledToFill() } else { Color.secondary.opacity(0.15) }
                 }
                 .frame(width: 56, height: 32)
                 .clipShape(RoundedRectangle(cornerRadius: 4))

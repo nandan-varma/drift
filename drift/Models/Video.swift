@@ -60,8 +60,6 @@ struct VideoObject: Decodable, Identifiable, Hashable {
         hasCaptions    = (try c.decodeIfPresent(Bool.self, forKey: .hasCaptions)) ?? false
         isNew          = (try c.decodeIfPresent(Bool.self, forKey: .isNew)) ?? false
     }
-
-    // Convenience initializer for manual construction (e.g. WatchEntry.asVideo)
     init(videoId: String, title: String = "", author: String = "", authorId: String = "",
          authorUrl: String = "", authorVerified: Bool = false,
          videoThumbnails: [Thumbnail] = [], authorThumbnails: [Thumbnail] = [],
@@ -84,35 +82,6 @@ struct VideoObject: Decodable, Identifiable, Hashable {
 }
 
 // MARK: - Video sub-types
-
-struct Storyboard: Decodable {
-    let url: String
-    let templateUrl: String
-    let width: Int
-    let height: Int
-    let count: Int
-    let interval: Int
-    let storyboardWidth: Int
-    let storyboardHeight: Int
-    let storyboardCount: Int
-
-    enum CodingKeys: String, CodingKey {
-        case url, templateUrl, width, height, count, interval, storyboardWidth, storyboardHeight, storyboardCount
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        url = (try c.decodeIfPresent(String.self, forKey: .url)) ?? ""
-        templateUrl = (try c.decodeIfPresent(String.self, forKey: .templateUrl)) ?? ""
-        width = (try c.decodeIfPresent(Int.self, forKey: .width)) ?? 0
-        height = (try c.decodeIfPresent(Int.self, forKey: .height)) ?? 0
-        count = (try c.decodeIfPresent(Int.self, forKey: .count)) ?? 0
-        interval = (try c.decodeIfPresent(Int.self, forKey: .interval)) ?? 0
-        storyboardWidth = (try c.decodeIfPresent(Int.self, forKey: .storyboardWidth)) ?? 0
-        storyboardHeight = (try c.decodeIfPresent(Int.self, forKey: .storyboardHeight)) ?? 0
-        storyboardCount = (try c.decodeIfPresent(Int.self, forKey: .storyboardCount)) ?? 0
-    }
-}
 
 struct AdaptiveFormat: Decodable {
     let index: String?
@@ -298,7 +267,6 @@ protocol VideoFormatting {
 }
 
 extension VideoFormatting {
-    // Default for types (VideoDetail) that have no viewCountText field.
     var viewCountText: String { "" }
 
     func formattedDuration() -> String {
@@ -320,11 +288,10 @@ extension VideoDetail: VideoFormatting {}
 // MARK: - VideoObject helpers
 
 extension VideoObject {
-    // YouTube CDN thumbnails — bypass Invidious proxy entirely for fast, reliable loading.
-    var cardThumbnailURL:   URL { URL(string: "https://i.ytimg.com/vi/\(videoId)/mqdefault.jpg")! }
-    var hqThumbnailURL:     URL { URL(string: "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg")! }
-    var maxresThumbnailURL: URL { URL(string: "https://i.ytimg.com/vi/\(videoId)/maxresdefault.jpg")! }
-    var bestThumbnailURL:   URL? { hqThumbnailURL }
+    var cardThumbnailURL: URL? { URL(string: "https://i.ytimg.com/vi/\(videoId)/mqdefault.jpg") }
+    var hqThumbnailURL: URL? { URL(string: "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg") }
+    var maxresThumbnailURL: URL? { URL(string: "https://i.ytimg.com/vi/\(videoId)/maxresdefault.jpg") }
+    var bestThumbnailURL: URL? { hqThumbnailURL }
 
     var authorThumbnailURL: URL? {
         authorThumbnails.max(by: { $0.width < $1.width }).flatMap { httpsURL($0.url) }
@@ -347,26 +314,6 @@ extension VideoDetail {
             isUpcoming: isUpcoming, premiereTimestamp: premiereTimestamp,
             hasCaptions: !captions.isEmpty, isNew: false
         )
-    }
-}
-
-// MARK: - Storyboard helpers
-
-extension Storyboard {
-    func sheetURL(index: Int) -> URL? {
-        URL(string: templateUrl.replacingOccurrences(of: "$M", with: "\(index)"))
-    }
-
-    func framePosition(at time: Double) -> (sheet: Int, row: Int, col: Int)? {
-        guard interval > 0, count > 0 else { return nil }
-        let frameIndex = Int(time / Double(interval))
-        let sheetIndex = frameIndex / count
-        let localIndex = frameIndex % count
-        let cols = storyboardWidth / width
-        guard cols > 0 else { return nil }
-        let row = localIndex / cols
-        let col = localIndex % cols
-        return (sheetIndex, row, col)
     }
 }
 
@@ -394,9 +341,13 @@ extension FormatStream {
         itag = entry["format_id"] as? String ?? ""
         type = "video/\(ext); codecs=\"\(vcodec), \(acodec)\""
         quality = entry["format_note"] as? String ?? "\(h)p"
-        if let tbr = entry["tbr"] as? Double { bitrate = String(Int(tbr)) }
-        else if let tbr = entry["tbr"] as? Int { bitrate = String(tbr) }
-        else { bitrate = nil }
+        if let tbr = entry["tbr"] as? Double {
+            bitrate = String(Int(tbr))
+        } else if let tbr = entry["tbr"] as? Int {
+            bitrate = String(tbr)
+        } else {
+            bitrate = nil
+        }
         container = ext
         encoding = vcodec
         qualityLabel = entry["format_note"] as? String ?? "\(h)p"
@@ -418,22 +369,23 @@ extension AdaptiveFormat {
         url = entry["url"] as? String ?? ""
         itag = entry["format_id"] as? String ?? ""
         type = isVideo ? "video/\(ext); codecs=\"\(codec)\"" : "audio/\(ext); codecs=\"\(codec)\""
-        if let fs = entry["filesize"] as? Int { clen = String(fs) }
-        else if let fs = entry["filesize"] as? Double { clen = String(Int(fs)) }
-        else { clen = nil }
+        if let fs = entry["filesize"] as? Int { clen = String(fs) } else if let fs = entry["filesize"] as? Double { clen = String(Int(fs)) } else { clen = nil }
         container = ext
         encoding = codec
         qualityLabel = entry["format_note"] as? String ?? (isVideo ? "\(h)p" : "")
         resolution = w > 0 && h > 0 ? "\(w)x\(h)" : (entry["resolution"] as? String ?? "")
         fps = entry["fps"] as? Int
-        if let asr = entry["asr"] as? Int { audioSampleRate = String(asr) }
-        else { audioSampleRate = nil }
+        if let asr = entry["asr"] as? Int { audioSampleRate = String(asr) } else { audioSampleRate = nil }
         audioChannels = entry["audio_channels"] as? Int
         let qnote = entry["format_note"] as? String ?? ""
         audioQuality = isVideo ? nil : (qnote.isEmpty ? nil : "AUDIO_QUALITY_\(qnote.uppercased())")
-        if let tbr = entry["tbr"] as? Double { bitrate = String(Int(tbr)) }
-        else if let tbr = entry["tbr"] as? Int { bitrate = String(tbr) }
-        else { bitrate = nil }
+        if let tbr = entry["tbr"] as? Double {
+            bitrate = String(Int(tbr))
+        } else if let tbr = entry["tbr"] as? Int {
+            bitrate = String(tbr)
+        } else {
+            bitrate = nil
+        }
         index = nil
         initial = nil
         lmt = nil
@@ -444,9 +396,9 @@ extension AdaptiveFormat {
 // MARK: - VideoDetail helpers
 
 extension VideoDetail {
-    var cardThumbnailURL:   URL { URL(string: "https://i.ytimg.com/vi/\(videoId)/mqdefault.jpg")! }
-    var hqThumbnailURL:     URL { URL(string: "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg")! }
-    var bestThumbnailURL:   URL? { hqThumbnailURL }
+    var cardThumbnailURL: URL? { URL(string: "https://i.ytimg.com/vi/\(videoId)/mqdefault.jpg") }
+    var hqThumbnailURL: URL? { URL(string: "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg") }
+    var bestThumbnailURL: URL? { hqThumbnailURL }
 
     var authorThumbnailURL: URL? {
         authorThumbnails.max(by: { $0.width < $1.width }).flatMap { httpsURL($0.url) }
@@ -457,8 +409,6 @@ extension VideoDetail {
 
 extension VideoDetail {
     init(from json: [String: Any], videoId: String) {
-        let fmtCount: (Any?) -> Int = { ($0 as? Int) ?? Int(($0 as? String) ?? "") ?? 0 }
-
         self.videoId = videoId
         title = json["title"] as? String ?? ""
         author = (json["channel"] as? String) ?? (json["uploader"] as? String) ?? ""

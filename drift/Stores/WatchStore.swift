@@ -37,7 +37,7 @@ struct WatchEntry: Codable, Identifiable {
     init() { load() }
 
     func record(video: VideoObject) {
-        let thumbURL = video.hqThumbnailURL.absoluteString
+        let thumbURL = video.hqThumbnailURL?.absoluteString ?? ""
         let existing = history.first(where: { $0.videoId == video.videoId })
         let entry = WatchEntry(
             videoId: video.videoId, title: video.title, author: video.author, authorId: video.authorId,
@@ -103,7 +103,7 @@ struct WatchEntry: Codable, Identifiable {
 
     func addToWatchLater(_ video: VideoObject) {
         guard !isInWatchLater(video.videoId) else { return }
-        let thumbURL = video.hqThumbnailURL.absoluteString
+        let thumbURL = video.hqThumbnailURL?.absoluteString ?? ""
         let entry = WatchEntry(
             videoId: video.videoId, title: video.title, author: video.author, authorId: video.authorId,
             thumbnailURLString: thumbURL, durationSeconds: video.lengthSeconds,

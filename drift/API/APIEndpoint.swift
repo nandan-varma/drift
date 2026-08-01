@@ -25,7 +25,6 @@ enum APIEndpoint {
     case channelSearch(id: String, query: String, page: Int)
     case post(id: String, ucid: String?)
     case postComments(id: String, ucid: String, sortBy: String)
-    case instanceTrending(instance: String)
 
     var method: String { "GET" }
 
@@ -55,7 +54,6 @@ enum APIEndpoint {
         case .channelSearch(let id, _, _): return "/api/v1/channels/\(id)/search"
         case .post(let id, _): return "/api/v1/post/\(id)"
         case .postComments(let id, _, _): return "/api/v1/post/\(id)/comments"
-        case .instanceTrending(let inst): return "\(inst)/api/v1/trending"
         }
     }
 
@@ -121,8 +119,6 @@ enum APIEndpoint {
                 URLQueryItem(name: "ucid", value: ucid),
                 URLQueryItem(name: "sort_by", value: sortBy)
             ]
-        case .instanceTrending:
-            return [URLQueryItem(name: "region", value: "US")]
         default:
             return []
         }
@@ -154,7 +150,7 @@ enum APIEndpoint {
             return "channels"
         case .comments, .postComments: return "comments"
         case .captions, .annotations: return "captions"
-        case .trending, .popular, .instanceTrending: return "discovery"
+        case .trending, .popular: return "discovery"
         case .search, .searchSuggestions: return "search"
         case .stats: return "stats"
         case .playlists, .mixes, .hashtag, .resolveURL, .clips, .post: return "general"
@@ -177,7 +173,6 @@ enum APIEndpoint {
         case .playlists, .mixes, .hashtag, .resolveURL, .clips: return 600
         case .channelSearch: return 300
         case .postComments: return 300
-        case .instanceTrending: return 0 // no cache
         }
     }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct driftApp: App {
+struct DriftApp: App {
     @State private var store = SubscriptionStore()
     @State private var settings = AppSettings.shared
     @State private var watchStore = WatchStore.shared
@@ -10,7 +10,7 @@ struct driftApp: App {
     init() {
         URLCache.shared = URLCache(
             memoryCapacity: 64 * 1024 * 1024,
-            diskCapacity:  512 * 1024 * 1024,
+            diskCapacity: 512 * 1024 * 1024,
             directory: nil
         )
     }
@@ -21,7 +21,7 @@ struct driftApp: App {
                 .environment(store)
                 .environment(settings)
                 .environment(watchStore)
-                .environment(\.apiClient, InvidiousAPIClient())
+                .environment(\.apiClient, InvidiousAPIClient.shared)
                 .onAppear {
                     Task.detached {
                         let installed = YtDlpBridge.checkInstalled()
