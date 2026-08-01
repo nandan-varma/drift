@@ -25,6 +25,16 @@ struct AppSettingsTests {
         #expect(UserDefaults.standard.double(forKey: "requestTimeout") == 42)
     }
 
+    @Test func videoSidebarVisibleRoundTrips() {
+        let settings = AppSettings.shared
+        let original = settings.videoSidebarVisible
+        defer { settings.videoSidebarVisible = original }
+
+        settings.videoSidebarVisible = true
+        #expect(settings.videoSidebarVisible)
+        #expect(UserDefaults.standard.bool(forKey: "videoSidebarVisible"))
+    }
+
     @Test func sponsorBlockCategoryToggleAddsAndRemoves() {
         let settings = AppSettings.shared
         let original = settings.sponsorBlockCategories
@@ -45,6 +55,7 @@ struct AppSettingsTests {
             useOnlyPrimary: settings.useOnlyPrimary,
             requestTimeout: settings.requestTimeout,
             loopVideos: settings.loopVideos,
+            videoSidebarVisible: settings.videoSidebarVisible,
             sponsorBlockCategories: settings.sponsorBlockCategories
         )
         defer {
@@ -52,6 +63,7 @@ struct AppSettingsTests {
             settings.useOnlyPrimary = snapshot.useOnlyPrimary
             settings.requestTimeout = snapshot.requestTimeout
             settings.loopVideos = snapshot.loopVideos
+            settings.videoSidebarVisible = snapshot.videoSidebarVisible
             settings.sponsorBlockCategories = snapshot.sponsorBlockCategories
         }
 
@@ -59,6 +71,7 @@ struct AppSettingsTests {
         settings.useOnlyPrimary = true
         settings.requestTimeout = 55
         settings.loopVideos = true
+        settings.videoSidebarVisible = true
         settings.sponsorBlockCategories = []
 
         settings.resetToDefaults()
@@ -67,6 +80,7 @@ struct AppSettingsTests {
         #expect(!settings.useOnlyPrimary)
         #expect(settings.requestTimeout == 10)
         #expect(!settings.loopVideos)
+        #expect(!settings.videoSidebarVisible)
         #expect(settings.sponsorBlockCategories == ["sponsor", "selfpromo", "interaction", "intro", "outro", "preview"])
     }
 

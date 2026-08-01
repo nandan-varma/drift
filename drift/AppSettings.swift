@@ -22,6 +22,7 @@ import os
         static let resumePlayback = true
         static let maxHistoryCount = 200
         static let defaultViewMode = "grid"
+        static let videoSidebarVisible = false
         static let continueWatchingEnabled = true
         static let continueWatchingMinPct: Double = 5.0
         static let continueWatchingMaxPct: Double = 90.0
@@ -49,6 +50,7 @@ import os
         var resumePlayback = Default.resumePlayback
         var maxHistoryCount = Default.maxHistoryCount
         var defaultViewMode = Default.defaultViewMode
+        var videoSidebarVisible = Default.videoSidebarVisible
         var continueWatchingEnabled = Default.continueWatchingEnabled
         var continueWatchingMinPct = Default.continueWatchingMinPct
         var continueWatchingMaxPct = Default.continueWatchingMaxPct
@@ -184,6 +186,13 @@ import os
             UserDefaults.standard.set(newValue, forKey: "defaultViewMode")
         }
     }
+    var videoSidebarVisible: Bool {
+        get { access(keyPath: \.videoSidebarVisible); return state.withLock { $0.videoSidebarVisible } }
+        set {
+            withMutation(keyPath: \.videoSidebarVisible) { state.withLock { $0.videoSidebarVisible = newValue } }
+            UserDefaults.standard.set(newValue, forKey: "videoSidebarVisible")
+        }
+    }
     // MARK: - Continue Watching
     var continueWatchingEnabled: Bool {
         get { access(keyPath: \.continueWatchingEnabled); return state.withLock { $0.continueWatchingEnabled } }
@@ -257,6 +266,7 @@ import os
         Self.load("resumePlayback", from: d, into: &s.resumePlayback)
         Self.loadPositive("maxHistoryCount", from: d, into: &s.maxHistoryCount)
         Self.load("defaultViewMode", from: d, into: &s.defaultViewMode)
+        Self.load("videoSidebarVisible", from: d, into: &s.videoSidebarVisible)
         Self.load("continueWatchingEnabled", from: d, into: &s.continueWatchingEnabled)
         Self.loadPositive("continueWatchingMinPct", from: d, into: &s.continueWatchingMinPct)
         Self.loadPositive("continueWatchingMaxPct", from: d, into: &s.continueWatchingMaxPct)
@@ -311,6 +321,7 @@ import os
         resumePlayback = Default.resumePlayback
         maxHistoryCount = Default.maxHistoryCount
         defaultViewMode = Default.defaultViewMode
+        videoSidebarVisible = Default.videoSidebarVisible
         continueWatchingEnabled = Default.continueWatchingEnabled
         continueWatchingMinPct = Default.continueWatchingMinPct
         continueWatchingMaxPct = Default.continueWatchingMaxPct

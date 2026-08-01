@@ -50,6 +50,8 @@ struct VideoView: View {
     @State private var captionCues: [VTTCue] = []
     // MARK: - Storyboard thumbnail preview
     @State private var hoverTime: Double?
+    // MARK: - Sidebar
+    @State private var showSidebar = AppSettings.shared.videoSidebarVisible
     // MARK: - Commands bridge
     @State private var controller = PlayerController()
 
@@ -99,11 +101,18 @@ struct VideoView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            Divider()
+            if showSidebar {
+                Divider()
 
-            sidebarRail
+                VideoSidebarView(
+                    chapters: chapters,
+                    recommendedVideos: video?.recommendedVideos ?? [],
+                    player: player,
+                    onSeekChapter: { time in player?.seek(to: CMTime(seconds: time, preferredTimescale: 600)) }
+                )
                 .frame(width: 340)
                 .frame(maxHeight: .infinity)
+            }
         }
     }
 
@@ -123,9 +132,12 @@ struct VideoView: View {
             VStack(alignment: .leading, spacing: 0) {
                 metaSection
                 if !chapters.isEmpty {
-                    chaptersTimeline(axis: .horizontal)
-                        .padding(.horizontal)
-                        .padding(.vertical, 4)
+                    VideoChaptersTimelineView(
+                        chapters: chapters, player: player, axis: .horizontal,
+                        onSeek: { time in player?.seek(to: CMTime(seconds: time, preferredTimescale: 600)) }
+                    )
+                    .padding(.horizontal)
+                    .padding(.vertical, 4)
                 }
                 Divider().padding(.vertical, 8)
                 commentsSection
@@ -135,42 +147,11 @@ struct VideoView: View {
         }
     }
 
-    private var sidebarRail: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if !chapters.isEmpty {
-                    Text("Chapters").font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 6)
-                    chaptersTimeline(axis: .vertical)
-                        .padding(.horizontal, 8)
-                        .frame(minHeight: 44, maxHeight: 260)
-                }
-                if let rec = video?.recommendedVideos, !rec.isEmpty {
-                    if !chapters.isEmpty { Divider().padding(.vertical, 12).padding(.horizontal, 14) }
-                    relatedSection(rec)
-                }
-            }
-        }
-    }
-
-    private func chaptersTimeline(axis: Axis) -> some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-            VideoChaptersView(
-                chapters: chapters,
-                currentChapter: currentChapter,
-                onSeek: { time in
-                    player?.seek(to: CMTime(seconds: time, preferredTimescale: 600))
-                },
-                axis: axis
-            )
-        }
-    }
-
     @ViewBuilder
     private var relatedWrapper: some View {
         if let rec = video?.recommendedVideos, !rec.isEmpty {
             Divider().padding(.vertical, 8)
-            relatedSection(rec)
+            RelatedVideosSection(videos: rec)
         }
     }
 
@@ -202,6 +183,16 @@ struct VideoView: View {
                 Label("Copy Link", systemImage: "link")
             }
             .help("Copy YouTube link  ⌘⇧L")
+        }
+
+        ToolbarItem(placement: .automatic) {
+            Button {
+                showSidebar.toggle()
+                AppSettings.shared.videoSidebarVisible = showSidebar
+            } label: {
+                Label(showSidebar ? "Hide Sidebar" : "Show Sidebar", systemImage: "sidebar.right")
+            }
+            .help(showSidebar ? "Hide Sidebar" : "Show Sidebar")
         }
     }
 
@@ -280,12 +271,6 @@ struct VideoView: View {
         } catch {
             downloadState = .failed(error.localizedDescription)
         }
-    }
-
-    // MARK: - Related
-
-    private func relatedSection(_ videos: [VideoObject]) -> some View {
-        RelatedVideosSection(videos: videos)
     }
 
     // MARK: - Comments
@@ -447,11 +432,6 @@ private extension VideoView {
         log.debug("chapters=\(chapters.count) sponsor=\(sponsorSegments.count)")
         isLoadingMeta = false
         log.debug("loadMeta done")
-    }
-
-    private var currentChapter: Chapter? {
-        guard let pos = player?.currentTime().seconds else { return nil }
-        return chapters.last(where: { $0.startTime <= pos && $0.endTime > pos })
     }
 
     private func wirePositionSaving(player: AVPlayer) {
