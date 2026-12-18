@@ -60,7 +60,7 @@ struct ChannelView: View {
                 if let bannerURL = channel?.bannerURL {
                     AsyncImage(url: bannerURL) { phase in
                         if case .success(let img) = phase {
-                            img.resizable().aspectRatio(contentMode: .fill)
+                            img.resizable().scaledToFill()
                         } else {
                             bannerPlaceholder
                         }

@@ -3,6 +3,7 @@ import Testing
 
 @testable import drift
 
+@Suite(.serialized)
 struct AppSettingsTests {
 
     @Test func primaryInstanceRoundTrips() {
